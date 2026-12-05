@@ -63,10 +63,10 @@ export const GAME_CONFIG = deepFreeze({
   },
 
   scoring: {
-    points: { gate: 10, nearMiss: 15, coin: 5 },
+    points: { gate: 10, nearMiss: 15, coin: 5, kill: 10 }, // kill × enemy killValue
     combo: {
       window: 3.0,
-      styleActions: ['nearMiss', 'coin'],
+      styleActions: ['nearMiss', 'coin', 'kill'],
       tiers: [
         { at: 0, multiplier: 1 },
         { at: 5, multiplier: 2 },

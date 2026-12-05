@@ -11,6 +11,7 @@ export const SAVE_DEFAULTS = {
     createdAt: 0,
     selectedCharacter: 'kage', // future: unlockable ninjas
     selectedEnvironment: 'bamboo',
+    equippedArt: 'dash', // Phase 2: art on the ability button
   },
   stats: {
     bestScore: 0,
@@ -23,6 +24,8 @@ export const SAVE_DEFAULTS = {
     bestGates: 0,
     bestCombo: 0,
     playTimeMs: 0,
+    enemiesDefeated: 0,
+    abilitiesUsed: 0,
   },
   settings: {
     musicVolume: 0.6,

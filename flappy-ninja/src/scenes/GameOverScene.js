@@ -46,11 +46,12 @@ export class GameOverScene extends OverlayScene {
     const rows = [
       ['GATES', s.gates],
       ['NEAR MISSES', s.nearMisses],
+      ['FOES DEFEATED', s.kills ?? 0],
       ['BEST CHAIN', s.bestCombo],
       ['COINS', `+${s.coins}`],
     ];
     rows.forEach(([label, value], i) => {
-      const y = -30 + i * 54;
+      const y = -40 + i * 48;
       p.add(this.add.text(-230, y, label, TEXT.label).setOrigin(0, 0.5));
       p.add(this.add.text(230, y, String(value), { ...TEXT.value, fontSize: '34px' }).setOrigin(1, 0.5));
     });

@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { createNinjaTextures } from '../games/ninja/art/NinjaArt.js';
 import { createBambooForestTextures } from '../games/ninja/art/BambooForestArt.js';
 import { createFxTextures } from '../games/ninja/art/FxArt.js';
+import { createEnemyTextures } from '../games/ninja/art/EnemyArt.js';
 import { PALETTE } from '../games/ninja/config/palette.js';
 import { TEXT } from '../games/ninja/ui/theme.js';
 
@@ -18,6 +19,7 @@ export class BootScene extends Phaser.Scene {
     createFxTextures(this);
     createNinjaTextures(this);
     createBambooForestTextures(this);
+    createEnemyTextures(this);
     if (!this.anims.exists('coin-spin')) {
       this.anims.create({
         key: 'coin-spin',

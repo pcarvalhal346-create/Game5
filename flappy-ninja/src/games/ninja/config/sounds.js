@@ -55,6 +55,75 @@ export const SOUNDS = {
   uiBack: [{ type: 'osc', wave: 'sine', freq: [600, 420], dur: 0.08, gain: 0.1 }],
   countdown: [{ type: 'osc', wave: 'sine', freq: 880, dur: 0.12, gain: 0.1, reverb: 0.3 }],
   go: [{ type: 'osc', wave: 'triangle', freq: [880, 1320], dur: 0.25, gain: 0.12, reverb: 0.4 }],
+
+  // ── Phase 2: combat ──
+  // Light metallic flick.
+  shuriken: [
+    { type: 'noise', dur: 0.07, gain: 0.14, filter: { type: 'highpass', freq: [3000, 7000], q: 1 } },
+    { type: 'osc', wave: 'triangle', freq: [2400, 1800], dur: 0.06, gain: 0.03 },
+  ],
+  enemyHit: [{ type: 'noise', dur: 0.08, gain: 0.22, filter: { type: 'bandpass', freq: [2200, 900], q: 2 } }],
+  deflect: [
+    { type: 'osc', wave: 'square', freq: [2600, 3400], dur: 0.06, gain: 0.04, filter: { type: 'highpass', freq: 1500 } },
+    { type: 'osc', wave: 'sine', freq: 4200, dur: 0.18, gain: 0.05, delay: 0.02, reverb: 0.3 },
+  ],
+  // Puff of smoke + low thud.
+  kill: [
+    { type: 'noise', dur: 0.3, gain: 0.3, filter: { type: 'lowpass', freq: [2400, 300], q: 0.8 }, reverb: 0.25 },
+    { type: 'osc', wave: 'sine', freq: [240, 70], dur: 0.22, gain: 0.3 },
+    { type: 'osc', wave: 'triangle', freq: [1200, 1600], dur: 0.12, gain: 0.05, delay: 0.05, reverb: 0.3 },
+  ],
+  telegraph: [
+    { type: 'osc', wave: 'square', freq: 1046, dur: 0.07, gain: 0.04, filter: { type: 'lowpass', freq: 2500 } },
+    { type: 'osc', wave: 'square', freq: 1046, dur: 0.07, gain: 0.04, delay: 0.11, filter: { type: 'lowpass', freq: 2500 } },
+  ],
+  enemyThrow: [{ type: 'noise', dur: 0.12, gain: 0.12, filter: { type: 'bandpass', freq: [1500, 3500], q: 1.5 } }],
+  fireball: [
+    { type: 'noise', dur: 0.45, gain: 0.22, attack: 0.04, filter: { type: 'lowpass', freq: [600, 1800], q: 1 } },
+    { type: 'osc', wave: 'sawtooth', freq: [110, 80], dur: 0.3, gain: 0.05, filter: { type: 'lowpass', freq: 500 } },
+  ],
+  charge: [
+    { type: 'noise', dur: 0.5, gain: 0.25, attack: 0.05, filter: { type: 'bandpass', freq: [400, 2600], q: 1 } },
+    { type: 'osc', wave: 'sawtooth', freq: [140, 70], dur: 0.4, gain: 0.06, filter: { type: 'lowpass', freq: 900 } },
+  ],
+  oniRoar: [
+    { type: 'osc', wave: 'sawtooth', freq: [90, 60], dur: 0.9, gain: 0.12, attack: 0.08, filter: { type: 'lowpass', freq: [700, 300] }, reverb: 0.4 },
+    { type: 'noise', dur: 0.8, gain: 0.15, attack: 0.1, filter: { type: 'lowpass', freq: 500 }, reverb: 0.4 },
+  ],
+  // Deep "shff" + sub drop.
+  dash: [
+    { type: 'noise', dur: 0.4, gain: 0.35, attack: 0.01, filter: { type: 'bandpass', freq: [400, 3000], q: 0.9 }, reverb: 0.3 },
+    { type: 'osc', wave: 'sine', freq: [200, 60], dur: 0.35, gain: 0.25 },
+  ],
+  // Steel ring + air cut.
+  slash: [
+    { type: 'noise', dur: 0.25, gain: 0.35, filter: { type: 'highpass', freq: [800, 5000], q: 0.7 } },
+    { type: 'osc', wave: 'triangle', freq: [1760, 1320], dur: 0.5, gain: 0.07, delay: 0.04, reverb: 0.5 },
+    { type: 'osc', wave: 'sine', freq: 2637, dur: 0.4, gain: 0.04, delay: 0.05, reverb: 0.5 },
+  ],
+  clone: [
+    { type: 'osc', wave: 'sine', freq: [300, 600], dur: 0.35, gain: 0.12, reverb: 0.6 },
+    { type: 'osc', wave: 'sine', freq: [303, 606], dur: 0.35, gain: 0.12, delay: 0.08, reverb: 0.6 },
+    { type: 'noise', dur: 0.3, gain: 0.12, filter: { type: 'lowpass', freq: 900 } },
+  ],
+  cloneBreak: [
+    { type: 'osc', wave: 'sine', freq: [700, 200], dur: 0.35, gain: 0.14, reverb: 0.5 },
+    { type: 'noise', dur: 0.2, gain: 0.2, filter: { type: 'bandpass', freq: 1200, q: 1 } },
+  ],
+  slowIn: [
+    { type: 'osc', wave: 'sine', freq: [600, 150], dur: 0.7, gain: 0.16, reverb: 0.7 },
+    { type: 'osc', wave: 'triangle', freq: [1200, 300], dur: 0.7, gain: 0.05, reverb: 0.7 },
+  ],
+  slowOut: [{ type: 'osc', wave: 'sine', freq: [150, 600], dur: 0.45, gain: 0.12, reverb: 0.5 }],
+  abilityReady: [
+    { type: 'osc', wave: 'sine', freq: 1319, dur: 0.12, gain: 0.07, reverb: 0.4 },
+    { type: 'osc', wave: 'sine', freq: 1976, dur: 0.2, gain: 0.07, delay: 0.07, reverb: 0.5 },
+  ],
+  denied: [{ type: 'osc', wave: 'square', freq: [220, 180], dur: 0.12, gain: 0.05, filter: { type: 'lowpass', freq: 900 } }],
+  shield: [
+    { type: 'osc', wave: 'triangle', freq: [900, 1500], dur: 0.25, gain: 0.1, reverb: 0.5 },
+    { type: 'noise', dur: 0.15, gain: 0.15, filter: { type: 'highpass', freq: 2500 } },
+  ],
 };
 
 /** Generative music for the Bamboo Forest (D, "In" / Miyako-bushi flavoured pentatonic). */

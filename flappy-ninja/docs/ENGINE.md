@@ -28,6 +28,28 @@ Most modules are pure JavaScript and run in Node (unit-tested); only a few are P
 | `progression/StatsTracker` | no | Folds a run into lifetime stats |
 | `storage/SaveManager` | localStorage | Versioned saves, migrations, defaults merge, corruption backup, memory fallback |
 
+## Gameplay modules (`src/modules`, Phase 2)
+
+Reusable building blocks above the engine: they may import from `src/engine` but never from `src/games`.
+
+| Module | Phaser? | Responsibility |
+| --- | --- | --- |
+| `combat/EnergyMeter` | no | Clamped resource with `add`, `canSpend`, `spend`, `ratio`, change callback |
+| `combat/Targeting` | no | `pickTarget(shooter, targets, {minRange, maxRange, maxVertical})`, `leadDirection(shooter, target, speed)` |
+| `combat/ProjectileSystem` | yes | Pooled kinematic projectiles with circle bodies; `fire(spec)`, `update(dt, timeScale)`, `kill`, `clear` |
+| `abilities/AbilitySystem` | no | Ability defs `{id, cost, cooldown, duration, exclusive}`; `use`, `canUse`/`blockReason`, `equip`, `cancel`; events `activated` / `ended` / `denied` / `ready`. The cooldown starts when the effect ends. |
+| `enemies/EnemyDirector` | no | Pacing by progress (interval and max-alive ramps, jitter), per-type unlock / weight / growth / cap; forces and flags the first spawn of each new type (`intro`) |
+| `enemies/EnemyManager` | yes | Per-type pools of physics sprites; behaviour objects `{spawn, update, onDamage, onDeath, canSpawn?}`; `damage` with hit flash, `kill`, out-of-bounds release, `data.cleanup` hook; flags `vulnerable`, `harmful`, `targetable` |
+
+A game wires them together in one place (Flappy Ninja: `games/ninja/combat/NinjaCombat.js`). That place owns the
+Arcade overlaps (player ↔ enemies, player ↔ enemy shots, player shots ↔ enemies) and gates them in process callbacks by
+run state, dash / grace / clone shield, and `harmful` / `vulnerable`.
+
+**Time scaling (Slow Time):** `NinjaCombat.worldScale` (eased) is passed as the scroll speed factor and as
+`GateField.timeScale` (gate motion). It also scales enemy updates, enemy projectiles and the director clock. The player's
+physics and shuriken are never scaled. The colour grade is a Phaser 4 camera filter
+(`camera.filters.internal.addColorMatrix()`), which is added only while active and removed afterwards.
+
 ## Frame order (GameScene)
 
 Arcade Physics runs with `customUpdate: true` and `fixedStep: false`. The scene steps the world itself with a
@@ -36,11 +58,12 @@ clamped delta (max 50 ms), which keeps motion smooth on 60, 90 and 120 Hz screen
 1. input: a flap sets the body's vertical velocity
 2. `ninja.preStep`: ceiling clamp, tilt, pose
 3. `GateField.update`: moves gates and coins (kinematic bodies, `body.moves = false`), measures passes
-4. `physics.world.update`: integrates the player and runs overlaps (gate = defeat, coin = pickup)
-5. Phaser `POST_UPDATE`: Arcade writes positions back; the scarf follows the head
+4. `NinjaCombat.update`: energy, abilities, Slow Time, spawns, enemy AI, projectiles, auto-shuriken, clone
+5. `physics.world.update`: integrates the player and runs overlaps (gate = defeat, coin = pickup, combat overlaps)
+6. Phaser `POST_UPDATE`: Arcade writes positions back; the scarf follows the head
 
-Gate bodies follow their sprites because Arcade re-reads each body's position from its game object at the start of
-every step. Later features such as Slow Time can therefore scale obstacle speed without touching the player.
+Gate, enemy and projectile bodies follow their sprites because Arcade re-reads each body's position from its game
+object at the start of every step. That is why Slow Time can scale them without touching the player.
 
 ## Building another game on the engine
 

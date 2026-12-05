@@ -13,5 +13,6 @@ export const Scale = P.Scale;
 export const WEBGL = P.WEBGL;
 export const Geom = P.Geom;
 export const GameObjects = P.GameObjects;
+export const TintModes = P.TintModes;
 const MathNS = P.Math;
 export { MathNS as Math };

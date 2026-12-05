@@ -107,4 +107,82 @@ export const EFFECTS = {
       frequency: 40,
     },
   },
+
+  // ── Phase 2: combat ──
+  enemyPop: {
+    texture: 'fx-smoke',
+    count: 12,
+    depth: 22,
+    config: {
+      speed: { min: 60, max: 260 },
+      lifespan: { min: 380, max: 700 },
+      scale: { start: 0.6, end: 0.05 },
+      alpha: { start: 0.75, end: 0 },
+      tint: [0x3a1f5a, 0x5b1a3a, 0x1a1f45],
+    },
+  },
+  enemySparks: {
+    texture: 'fx-spark',
+    count: 8,
+    depth: 26,
+    config: {
+      speed: { min: 140, max: 380 },
+      lifespan: 320,
+      scale: { start: 0.8, end: 0 },
+      rotate: { min: 0, max: 360 },
+      tint: [0xffffff, HEX.crimsonGlow, HEX.goldPale],
+      blendMode: 'ADD',
+    },
+  },
+  deflectSparks: {
+    texture: 'fx-spark',
+    count: 6,
+    depth: 26,
+    config: {
+      speed: { min: 120, max: 300 },
+      lifespan: 220,
+      scale: { start: 0.6, end: 0 },
+      tint: [0xffffff, 0xbfd4ff],
+      blendMode: 'ADD',
+    },
+  },
+  slashSparks: {
+    texture: 'fx-spark',
+    count: 22,
+    depth: 25,
+    config: {
+      speed: { min: 380, max: 760 },
+      lifespan: 300,
+      scale: { start: 0.9, end: 0 },
+      rotate: { min: 0, max: 360 },
+      tint: [0xffffff, 0xffd6e0, HEX.goldPale],
+      blendMode: 'ADD',
+    },
+  },
+  dashBurst: {
+    texture: 'fx-streak',
+    count: 12,
+    depth: 9,
+    config: {
+      speedX: { min: -1100, max: -600 },
+      speedY: { min: -120, max: 120 },
+      lifespan: 320,
+      scaleX: { start: 1.5, end: 0.2 },
+      alpha: { start: 0.8, end: 0 },
+      tint: [0x8f7bff, 0x5b3cff, 0xffffff],
+      blendMode: 'ADD',
+    },
+  },
+  cloneBurst: {
+    texture: 'fx-smoke',
+    count: 14,
+    depth: 12,
+    config: {
+      speed: { min: 40, max: 220 },
+      lifespan: 520,
+      scale: { start: 0.55, end: 0.05 },
+      alpha: { start: 0.7, end: 0 },
+      tint: [0x5b3cff, 0x2b2560, 0x8f7bff],
+    },
+  },
 };

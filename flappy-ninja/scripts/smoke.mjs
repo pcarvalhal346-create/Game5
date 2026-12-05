@@ -3,7 +3,9 @@
  *   npm run build && npm run test:e2e
  * Checks: no console errors, splash → menu → game, flapping, collisions & game over,
  * instant restart without duplicated listeners, pause / resume, save persistence across
- * reloads, touch input on a phone viewport. Screenshots go to ./screenshots.
+ * reloads, touch input on a phone viewport. Phase 2: art selector, ability button, energy,
+ * auto-shuriken kills, Katana Slash, Shadow Dash intangibility, Shadow Clone shield,
+ * Slow Time (and its camera filter), enemy projectile deaths. Screenshots go to ./screenshots.
  */
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -68,6 +70,13 @@ try {
   check('starts in ready state', (await gameState()) === 'ready');
   await page.screenshot({ path: 'screenshots/03-ready.png' });
 
+  // Art selector (touch): choosing an art must not start the run.
+  await tap(430, 1004);
+  await page.waitForTimeout(250);
+  const picked = await page.evaluate(() => ({ art: window.__flappyNinja.gameScene.combat.equipped, state: window.__flappyNinja.gameScene.state }));
+  check('art selector chip equips without starting the run', picked.art === 'clone' && picked.state === 'ready', JSON.stringify(picked));
+  await page.screenshot({ path: 'screenshots/03b-art-selector.png' });
+
   // Tap anywhere to fly; tapping should make the ninja rise.
   await tap();
   await page.waitForTimeout(60);
@@ -88,6 +97,7 @@ try {
 
   const save1 = await page.evaluate(() => JSON.parse(localStorage.getItem('flappy-ninja.save')));
   check('run saved to localStorage (versioned)', save1?.version === 1 && save1.data.stats.runs === 1, `runs=${save1?.data.stats.runs}`);
+  check('equipped art persisted', save1?.data.profile.equippedArt === 'clone');
 
   // Instant restart with keyboard; listeners must not duplicate.
   const countListeners = () =>
@@ -136,6 +146,7 @@ try {
   });
   check('autopilot passes gates with real physics', auto.state === 'playing' && auto.gates >= 10, JSON.stringify(auto));
   check('gate pool stays small (objects reused)', auto.pooled <= 6, `created=${auto.pooled}`);
+  check('enemies introduced during the autopilot run', auto.gates < 7 || (await page.evaluate(() => window.__flappyNinja.gameScene.combat.director.spawned)) > 0);
   const fps = await page.evaluate(() => window.__flappyNinja.gameScene.perf.fps.toFixed(1));
   const cpu = await page.evaluate(() => (window.__cpu.total / window.__cpu.frames).toFixed(2));
   console.log(`      info: headless software-GL fps ${fps}; game logic ${cpu} ms/frame (budget 16.7)`);
@@ -156,11 +167,138 @@ try {
   await page.waitForTimeout(1800);
   check('countdown returns to play', (await gameState()) === 'playing');
 
+  // ── Phase 2 combat. Autopilot keeps flying; it must not spend energy during these checks.
+  await page.evaluate(() => {
+    const s = window.__flappyNinja.gameScene;
+    s.autoUseAbility = () => {};
+    s.combat.director.update = () => null; // no random spawns while testing
+    for (const id of ['dash', 'clone', 'slow']) s.combat.abilities.cancel(id);
+    s.combat.abilities.reset();
+    s.combat.grace = 0;
+    s.combat.enemies.clear();
+    s.combat.enemyShots.clear();
+  });
+  const combat = (fn, arg) => page.evaluate(fn, arg);
+
+  // Ability button (touch) uses the equipped art and never flaps.
+  await combat(() => window.__flappyNinja.gameScene.combat.energy.add(100));
+  const usedBefore = await combat(() => window.__flappyNinja.gameScene.abilitiesUsed);
+  await tap(624, 1186);
+  await page.waitForTimeout(150);
+  const afterButton = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    return { used: s.abilitiesUsed, clone: s.combat.abilities.isActive('clone'), energy: Math.round(s.combat.energy.value), state: s.state };
+  });
+  check('ability button activates the equipped art (Shadow Clone)', afterButton.used === usedBefore + 1 && afterButton.clone && afterButton.state === 'playing', JSON.stringify(afterButton));
+  await page.screenshot({ path: 'screenshots/08-clone.png' });
+
+  // Clone absorbs one enemy shot.
+  const fireAtNinja = () =>
+    combat(() => {
+      const s = window.__flappyNinja.gameScene;
+      const n = s.ninja.sprite;
+      s.combat.enemyShots.fire({ texture: 'proj-enemy', x: n.x + 8, y: n.y, vx: -30, vy: 0, radius: 13, owner: 'enemy', life: 3 }); // already overlapping
+    });
+  await fireAtNinja();
+  await page.waitForFunction(() => !window.__flappyNinja.gameScene.combat.abilities.isActive('clone') || window.__flappyNinja.gameScene.state !== 'playing', null, { timeout: 5000 }).catch(() => {});
+  const shielded = await combat(() => ({ state: window.__flappyNinja.gameScene.state, cause: window.__flappyNinja.gameScene.deathCause, grace: window.__flappyNinja.gameScene.combat.grace > 0 }));
+  check('Shadow Clone absorbs a hit', shielded.state === 'playing' && shielded.grace, JSON.stringify(shielded));
+
+  // Auto-shuriken finds and kills a bat; kills give points and energy.
+  await page.waitForFunction(() => !window.__flappyNinja.gameScene.combat.intangible, null, { timeout: 5000 }).catch(() => {});
+  const before = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    s.combat.energy.reset(0);
+    const bat = s.combat.enemies.spawn('bat', s.combat.ctx, {});
+    bat.data.baseY = s.ninja.y - 160; // passes above the ninja
+    bat.sprite.x = 640;
+    return { kills: s.combat.kills, score: s.score.score };
+  });
+  await page.waitForFunction((k) => window.__flappyNinja.gameScene.combat.kills > k || window.__flappyNinja.gameScene.state !== 'playing', before.kills, { timeout: 8000 }).catch(() => {});
+  const afterShuriken = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    return { kills: s.combat.kills, score: s.score.score, energy: s.combat.energy.value, state: s.state };
+  });
+  check('auto-shuriken kills an enemy (+score, +energy)', afterShuriken.kills === before.kills + 1 && afterShuriken.score > before.score && afterShuriken.energy > 0, JSON.stringify(afterShuriken));
+
+  // Not enough energy → denied, nothing happens.
+  const denied = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    s.equipArt('slash');
+    s.combat.energy.reset(5);
+    return s.combat.useAbility();
+  });
+  check('art denied without enough energy', denied === false);
+
+  // Katana Slash: kills nearby foes and destroys enemy shots in its radius.
+  const slash = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    const c = s.combat;
+    const n = s.ninja.sprite;
+    c.energy.add(100);
+    const spirit = c.enemies.spawn('spirit', c.ctx, {});
+    spirit.data.cycle = 0; // solid
+    spirit.sprite.setPosition(n.x + 150, n.y + 60);
+    spirit.vulnerable = true;
+    c.enemyShots.fire({ texture: 'proj-enemy', x: n.x + 120, y: n.y - 80, vx: -10, vy: 0, radius: 13, owner: 'enemy' });
+    const k = c.kills;
+    const ok = c.useAbility('slash');
+    return { ok, killed: c.kills - k, shots: c.enemyShots.active.length };
+  });
+  check('Katana Slash kills nearby foes and cuts shots', slash.ok && slash.killed === 1 && slash.shots === 0, JSON.stringify(slash));
+  await page.waitForTimeout(60);
+  await page.screenshot({ path: 'screenshots/09-slash.png' });
+
+  // Shadow Dash: pass through an enemy and its shots unharmed.
+  await page.waitForTimeout(400);
+  const dash = await combat(() => {
+    const s = window.__flappyNinja.gameScene;
+    const c = s.combat;
+    const n = s.ninja.sprite;
+    c.energy.add(100);
+    const rival = c.enemies.spawn('rival', c.ctx, {});
+    rival.sprite.setPosition(n.x + 60, n.y);
+    const kills = c.kills;
+    const ok = c.useAbility('dash');
+    c.enemyShots.fire({ texture: 'proj-fire', x: n.x + 6, y: n.y, vx: -30, vy: 0, radius: 20, owner: 'enemy', blendMode: 'ADD' });
+    return { ok, kills };
+  });
+  await page.waitForTimeout(250);
+  const afterDash = await combat(() => {
+    const c = window.__flappyNinja.gameScene.combat;
+    return { state: window.__flappyNinja.gameScene.state, kills: c.kills, rivals: c.enemies.count('rival'), shots: c.enemyShots.active.length };
+  });
+  check('Shadow Dash phases through foes and shots (and cuts them)', dash.ok && afterDash.state === 'playing' && afterDash.rivals === 0 && afterDash.shots === 0 && afterDash.kills > dash.kills, JSON.stringify(afterDash));
+
+  // Slow Time: world slows, a colour filter appears, both restore afterwards.
+  await page.waitForFunction(() => !window.__flappyNinja.gameScene.combat.intangible, null, { timeout: 5000 }).catch(() => {});
+  await combat(() => {
+    const c = window.__flappyNinja.gameScene.combat;
+    c.energy.add(100);
+    c.useAbility('slow');
+  });
+  await page.waitForFunction(() => window.__flappyNinja.gameScene.combat.worldScale < 0.5, null, { timeout: 5000 }).catch(() => {});
+  const slowOn = await combat(() => ({ ws: window.__flappyNinja.gameScene.combat.worldScale, filters: window.__flappyNinja.gameScene.cameras.main.filters.internal.list.length }));
+  await page.screenshot({ path: 'screenshots/10-slow-time.png' });
+  check('Slow Time slows the world and tints the camera', slowOn.ws < 0.5 && slowOn.filters === 1, JSON.stringify(slowOn));
+  await page.waitForFunction(() => window.__flappyNinja.gameScene.combat.worldScale === 1, null, { timeout: 15000 }).catch(() => {});
+  const slowOff = await combat(() => ({ ws: window.__flappyNinja.gameScene.combat.worldScale, filters: window.__flappyNinja.gameScene.cameras.main.filters.internal.list.length, state: window.__flappyNinja.gameScene.state }));
+  check('Slow Time ends and removes its filter', slowOff.ws === 1 && slowOff.filters === 0, JSON.stringify(slowOff));
+
+  // Unprotected hit by an enemy shot ends the run.
+  await page.waitForFunction(() => !window.__flappyNinja.gameScene.combat.intangible, null, { timeout: 5000 }).catch(() => {});
+  const stateBeforeShot = await gameState();
+  await fireAtNinja();
+  await page.waitForFunction(() => window.__flappyNinja.gameScene.state !== 'playing', null, { timeout: 5000 }).catch(() => {});
+  const shotDeath = await combat(() => ({ state: window.__flappyNinja.gameScene.state, cause: window.__flappyNinja.gameScene.deathCause }));
+  check('enemy shot kills an unprotected ninja', stateBeforeShot === 'playing' && shotDeath.cause === 'projectile', JSON.stringify(shotDeath));
+
   // Kill the run deliberately by disabling autopilot and wait for game over.
   await page.evaluate(() => (window.__flappyNinja.gameScene.autopilot = null));
   await waitScene('GameOver', 8000);
   const save2 = await page.evaluate(() => JSON.parse(localStorage.getItem('flappy-ninja.save')).data.stats);
   check('best score persisted', save2.bestScore >= auto.score && save2.runs >= 2, `best=${save2.bestScore} runs=${save2.runs} coins=${save2.coins}`);
+  check('combat stats persisted', save2.enemiesDefeated >= 3 && save2.abilitiesUsed >= 4, `foes=${save2.enemiesDefeated} arts=${save2.abilitiesUsed}`);
 
   // Persistence across reload + settings.
   await page.evaluate(() => {
