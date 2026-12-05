@@ -31,7 +31,8 @@ function showFatal(message) {
 }
 
 function registerServiceWorker() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // eslint-disable-next-line no-undef
+  if (!import.meta.env.PROD || !__ENABLE_SW__ || !('serviceWorker' in navigator)) return;
   try {
     if (window.self !== window.top) return; // sandboxed previews / iframes
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
