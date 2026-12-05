@@ -1,0 +1,12 @@
+{
+  "name": "ECHO BAT",
+  "short_name": "Echo Bat",
+  "description": "Fly through the dark using echolocation.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#05060c",
+  "theme_color": "#05060c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
