@@ -1,0 +1,110 @@
+import { HEX } from './palette.js';
+
+/** Particle effect definitions consumed by engine/particles/ParticleFX.js. */
+export const EFFECTS = {
+  flapPuff: {
+    texture: 'fx-smoke',
+    count: 6,
+    depth: 9,
+    config: {
+      speedX: { min: -220, max: -80 },
+      speedY: { min: 40, max: 140 },
+      lifespan: 420,
+      scale: { start: 0.42, end: 0.05 },
+      alpha: { start: 0.42, end: 0 },
+      tint: [0x2b2560, 0x3a2f7a, 0x1a1f45],
+    },
+  },
+  flapStreak: {
+    texture: 'fx-streak',
+    count: 3,
+    depth: 9,
+    config: {
+      speedX: { min: -620, max: -420 },
+      speedY: { min: -20, max: 20 },
+      lifespan: 260,
+      scaleX: { start: 0.9, end: 0.3 },
+      alpha: { start: 0.55, end: 0 },
+      y: { min: -14, max: 22 },
+    },
+  },
+  coinBurst: {
+    texture: 'fx-spark',
+    count: 10,
+    depth: 25,
+    config: {
+      speed: { min: 90, max: 240 },
+      lifespan: 460,
+      scale: { start: 0.9, end: 0 },
+      rotate: { min: 0, max: 180 },
+      tint: [HEX.gold, HEX.goldPale, 0xffffff],
+      blendMode: 'ADD',
+    },
+  },
+  nearMiss: {
+    texture: 'fx-streak',
+    count: 8,
+    depth: 25,
+    config: {
+      speedX: { min: -900, max: -500 },
+      speedY: { min: -80, max: 80 },
+      lifespan: 300,
+      scaleX: { start: 1.4, end: 0.2 },
+      alpha: { start: 0.9, end: 0 },
+      tint: [0xffffff, HEX.goldPale],
+      blendMode: 'ADD',
+    },
+  },
+  hitSparks: {
+    texture: 'fx-spark',
+    count: 26,
+    depth: 26,
+    config: {
+      speed: { min: 160, max: 520 },
+      lifespan: { min: 300, max: 700 },
+      scale: { start: 1.1, end: 0 },
+      rotate: { min: 0, max: 360 },
+      tint: [HEX.crimson, HEX.crimsonGlow, HEX.gold, 0xffffff],
+      blendMode: 'ADD',
+    },
+  },
+  hitShadow: {
+    texture: 'fx-smoke',
+    count: 14,
+    depth: 8,
+    config: {
+      speed: { min: 40, max: 200 },
+      lifespan: 900,
+      scale: { start: 0.7, end: 0.1 },
+      alpha: { start: 0.6, end: 0 },
+      tint: [0x1a1f45, 0x2b2560, 0x05070f],
+    },
+  },
+  petalBurst: {
+    texture: 'fx-petal',
+    count: 18,
+    depth: 26,
+    config: {
+      speed: { min: 80, max: 300 },
+      gravityY: 220,
+      lifespan: 1600,
+      rotate: { min: 0, max: 360 },
+      scale: { min: 0.6, max: 1.1 },
+      alpha: { start: 1, end: 0 },
+    },
+  },
+  shadowTrail: {
+    texture: 'fx-smoke',
+    count: 1,
+    depth: 4,
+    config: {
+      speedX: { min: -320, max: -260 },
+      speedY: { min: -10, max: 10 },
+      lifespan: 360,
+      scale: { start: 0.55, end: 0.12 },
+      alpha: { start: 0.28, end: 0 },
+      tint: [0x2b2560, 0x1a1f45],
+      frequency: 40,
+    },
+  },
+};

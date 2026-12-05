@@ -1,0 +1,12 @@
+{
+  "name": "Flappy Ninja",
+  "short_name": "Flappy Ninja",
+  "description": "An endless ninja arcade game.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#05070f",
+  "theme_color": "#05070f",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

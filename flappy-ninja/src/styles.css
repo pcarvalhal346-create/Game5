@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #121a3a 0%, #05070f 70%);
+  /* Prevent scrolling, pull-to-refresh, text selection and tap highlights. */
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+#game canvas {
+  display: block;
+  touch-action: none;
+  outline: none;
+}
+
+#boot,
+#fatal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 22px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.3em;
+  color: #f3c86b;
+  background: #05070f;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+#boot.hidden {
+  opacity: 0;
+}
+
+#fatal {
+  display: none;
+  padding: 32px;
+  text-align: center;
+  letter-spacing: 0.02em;
+  color: #f4f1ea;
+  pointer-events: auto;
+}
+
+#fatal.visible {
+  display: flex;
+}
