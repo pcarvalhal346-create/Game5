@@ -34,10 +34,19 @@ function boot(): void {
   requestAnimationFrame(() => document.getElementById('boot')?.classList.add('hidden'));
 
   // Offline support for the web build (the Capacitor build is offline by nature).
-  if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
-    });
+  // Sandboxed hosts may forbid service workers: never let that break the game.
+  try {
+    if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => {
+        try {
+          navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+        } catch {
+          /* unsupported here */
+        }
+      });
+    }
+  } catch {
+    /* unsupported here */
   }
 }
 
