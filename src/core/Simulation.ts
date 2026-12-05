@@ -14,6 +14,7 @@ export interface SimEvents {
   death: HitResult;
   biome: number;
   flap: { x: number; y: number };
+  web: { o: Obstacle; x: number; y: number };
 }
 
 /**
@@ -37,9 +38,12 @@ export class Simulation {
   viewAhead = 14;
   viewBehind = 7;
   private flapQueued = false;
+  /** Remaining time of the web slowdown. */
+  slowTime = 0;
 
-  reset(seed: number, startBiome: number, best: number, daily: boolean): void {
+  reset(seed: number, startBiome: number, best: number, daily: boolean, assist = false): void {
     this.time = 0;
+    this.slowTime = 0;
     this.alive = true;
     this.invulnerable = 0;
     this.flapQueued = false;
@@ -48,7 +52,7 @@ export class Simulation {
     this.score.reset(best, daily);
     this.score.stats.maxBiome = startBiome;
     this.combo.reset();
-    this.obstacles.reset(seed, 9, startBiome);
+    this.obstacles.reset(seed, 9, startBiome, assist && !daily);
     difficultyAt(0, this.difficulty);
     this.obstacles.update(this.body.x - this.viewBehind, this.body.x + this.viewAhead, 0);
   }
@@ -75,7 +79,12 @@ export class Simulation {
       this.physics.flap(b);
       this.events.emit('flap', { x: b.x, y: b.y });
     }
-    this.physics.integrate(b, dt, this.difficulty.speed);
+    let speed = this.difficulty.speed;
+    if (this.slowTime > 0) {
+      this.slowTime -= dt;
+      speed *= 0.5;
+    }
+    this.physics.integrate(b, dt, speed);
     this.obstacles.update(b.x - this.viewBehind, b.x + this.viewAhead, this.time);
 
     const list = this.obstacles.active;
@@ -87,6 +96,15 @@ export class Simulation {
       this.score.stats.bestMultiplier = this.combo.bestMultiplier;
       this.events.emit('death', hit);
       return;
+    }
+    if (hit.soft && !hit.soft.webbed) {
+      // Caught in a web: lose momentum and the combo, but survive.
+      const o = hit.soft;
+      o.webbed = true;
+      this.slowTime = 0.8;
+      b.vy *= 0.2;
+      this.combo.breakChain();
+      this.events.emit('web', { o, x: b.x, y: b.y });
     }
     if (hit.hit) {
       // Invulnerable after a continue: keep the bat inside the cave.

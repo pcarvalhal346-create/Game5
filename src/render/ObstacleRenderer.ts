@@ -249,6 +249,16 @@ export class ObstacleRenderer implements ObstacleRenderHooks {
     this.live.delete(o);
   }
 
+  /** Hides the web pieces of an obstacle once the bat tears through them. */
+  tearWeb(o: Obstacle): void {
+    for (let i = 0; i < o.pieceCount; i++) {
+      const p = o.pieces[i];
+      if (p.kind !== 'web' || p.slot < 0) continue;
+      this.pool(p)?.release(p.slot);
+      p.slot = -1;
+    }
+  }
+
   move(o: Obstacle): void {
     for (let i = 0; i < o.pieceCount; i++) {
       const p = o.pieces[i];

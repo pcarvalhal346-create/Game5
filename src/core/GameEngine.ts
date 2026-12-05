@@ -16,6 +16,9 @@ import { InputManager } from '../systems/InputManager';
 import { ParticleSystem } from '../systems/ParticleSystem';
 import { PerformanceManager } from '../systems/PerformanceManager';
 import type { HitResult } from '../systems/PhysicsSystem';
+import { type Key, achText, setLang, t } from '../i18n/i18n';
+import { initNative, mirrorSave, vibrate } from '../platform/Native';
+import { Tutorial } from '../tutorial/Tutorial';
 import { UIManager } from '../ui/UIManager';
 import { PHYSICS } from './Config';
 import { GameState, State } from './GameState';
@@ -38,6 +41,7 @@ export class GameEngine {
   readonly ads: AdManager;
   readonly ui: UIManager;
   readonly input: InputManager;
+  readonly tutorial: Tutorial;
 
   // Rendering
   readonly renderer: THREE.WebGLRenderer;
@@ -83,6 +87,7 @@ export class GameEngine {
   private tmpV = new THREE.Vector3();
   private trailColor = new THREE.Color();
   private lowVignette: HTMLElement;
+  private lang = '';
 
   constructor(private container: HTMLElement) {
     // --- Renderer ---
@@ -97,12 +102,13 @@ export class GameEngine {
     gameLayer.appendChild(this.lowVignette);
 
     const s = this.saves.data.settings;
+    this.lang = setLang(s.language);
+    this.saves.onSave = mirrorSave;
     this.perf.configure(s.quality);
     this.lib = new MaterialLibrary(this.shared, this.perf.profile.level === 0);
     this.post = new PostFX(this.renderer, this.scene, this.rig.camera);
 
     // --- Scene ---
-    this.scene.background = new THREE.Color(0x05060c);
     this.scene.add(new THREE.AmbientLight(0x5a6aa0, 0.7));
     const key = new THREE.DirectionalLight(0xcfe4ff, 2.2);
     key.position.set(3, 5, 7);
@@ -129,6 +135,14 @@ export class GameEngine {
     this.input = new InputManager(container);
     this.input.onTap = this.onTap;
     this.input.onPause = () => this.togglePause();
+    this.tutorial = new Tutorial(
+      () => this.saves.data.tutorial,
+      (v) => {
+        this.saves.data.tutorial = v;
+        this.saves.save();
+      },
+      (text, dur) => this.ui.hint(text, dur),
+    );
 
     this.bindSimEvents();
     this.bindUIEvents();
@@ -140,6 +154,18 @@ export class GameEngine {
     window.addEventListener('resize', this.onResize);
     window.visualViewport?.addEventListener('resize', this.onResize);
 
+    void initNative({
+      onBack: this.onBack,
+      onPause: () => {
+        this.pause();
+        this.audio.suspend();
+        this.saves.save();
+      },
+      onResume: () => {
+        this.audio.resume();
+        this.last = performance.now();
+      },
+    });
     this.goMenu(true);
   }
 
@@ -179,6 +205,7 @@ export class GameEngine {
     });
     ev.on('death', this.onDeath);
     ev.on('biome', this.onBiome);
+    ev.on('web', this.onWeb);
   }
 
   private bindUIEvents(): void {
@@ -205,11 +232,18 @@ export class GameEngine {
       this.saves.reset();
       this.applyCosmetics();
       this.ui.showMenu();
-      this.ui.toast('Progress reset', 'A fresh start in the dark');
+      this.applySettings(this.saves.data.settings);
+      this.ui.showMenu();
+      this.ui.toast(t('toast.reset'), t('toast.resetSub'));
+    });
+    ui.on('replayTutorial', () => {
+      this.tutorial.reset();
+      this.ui.closeSheets();
+      this.startRun(false);
     });
     ui.on('removeAds', async () => {
       if (await this.ads.purchaseRemoveAds()) {
-        this.ui.toast('Ads removed', 'Thank you! (mock purchase)');
+        this.ui.toast(t('toast.adsRemoved'), t('toast.adsRemovedSub'));
         this.ui.refreshSettings();
       }
     });
@@ -240,12 +274,18 @@ export class GameEngine {
     canvas.addEventListener('webglcontextrestored', () => {
       this.contextLost = false;
       this.lib.invalidate();
+      this.env.resetTargets();
       this.post.rebuild(this.width, this.height, this.perf.profile.bloomScale);
       this.onResize();
     });
   }
 
   private applySettings(s: Settings): void {
+    const lang = setLang(s.language);
+    if (lang !== this.lang) {
+      this.lang = lang;
+      this.ui.relocalize();
+    }
     this.audio.setMusic(s.music);
     this.audio.setSfx(s.sfx);
     if (s.quality !== this.perf.setting) this.perf.configure(s.quality);
@@ -287,6 +327,7 @@ export class GameEngine {
     this.renderer.setSize(w, h);
     this.rig.resize(w / h);
     this.post.setSize(w, h, this.perf.profile.bloomScale);
+    this.env.setSize(w * pr, h * pr, this.perf.profile.level === 0 ? 0.4 : 0.5);
     const pointScale = (h * pr) / (2 * Math.tan(THREE.MathUtils.degToRad(this.rig.camera.fov / 2)));
     this.env.setPointScale(pointScale);
     this.particles.pointScale = pointScale;
@@ -316,6 +357,7 @@ export class GameEngine {
     this.rig.camera.position.set(this.menuX, 0, this.rig.camera.position.z);
     this.timeScale = 1;
     this.post.saturation = 1;
+    this.audio.setIntensity(0);
     this.ui.showMenu();
   }
 
@@ -329,11 +371,12 @@ export class GameEngine {
     this.gameOverShown = false;
     const seed = daily ? dailyChallenge().seed : (Math.random() * 0xffffffff) >>> 0;
     const startBiome = daily ? 0 : this.progression.data.equipped.biome;
-    this.sim.reset(seed, startBiome, this.progression.data.best, daily);
+    this.sim.reset(seed, startBiome, this.progression.data.best, daily, this.tutorial.active);
     this.env.reset(0);
     this.env.setBiome(startBiome, true);
     this.audio.setBiome(BIOMES[startBiome]);
     this.echo.clear();
+    this.echo.refill();
     this.particles.clear();
     this.bat.reset();
     this.rig.zoom = 1;
@@ -349,7 +392,9 @@ export class GameEngine {
     this.ui.showReady();
     this.ui.flashFade();
     this.state.set(State.READY);
-    if (daily) this.ui.banner('DAILY CHALLENGE', dailyChallenge().description);
+    if (daily) this.ui.banner(t('banner.daily'), dailyChallenge().description);
+    else this.tutorial.trigger('flap', 6000);
+    this.audio.setIntensity(0.3);
   }
 
   private onTap = (): void => {
@@ -376,11 +421,17 @@ export class GameEngine {
     const b = this.sim.body;
     this.sim.flap();
     this.echo.emit(b.x + 0.15, b.y, 'normal', this.sim.obstacles.active);
+    const power = this.echo.lastPower;
     this.sim.score.stats.echoes++;
     this.bat.flap();
     this.audio.flap();
-    this.audio.echo(1 + Math.min(this.sim.combo.multiplier - 1, 4) * 0.04);
-    this.haptic(6);
+    this.audio.echo(1 + Math.min(this.sim.combo.multiplier - 1, 4) * 0.04, power);
+    this.haptic(power > 0.92 ? 10 : 6);
+    if (power > 0.97 && this.echo.superTime <= 0 && this.sim.score.stats.echoes > 1) {
+      this.ui.popup(t('fx.charged'), 'perfect', this.screenX(b.x), this.screenY(b.y) + 48);
+    }
+    // Hammering taps drains the echo: teach the rhythm once.
+    if (power < 0.25 && this.sim.score.stats.gates >= 2) this.tutorial.trigger('energy', 5000);
     const g = this.bat.glowColor;
     this.particles.burst(b.x - 0.1, b.y - 0.15, 5, 1.6, 0.35, 0.07, g.r, g.g, g.b, -1, 1.4, -Math.PI / 2 - 0.4);
   }
@@ -400,6 +451,28 @@ export class GameEngine {
     else this.ui.showPlaying();
   }
 
+  /** Android back button: returns true when consumed. */
+  private onBack = (): boolean => {
+    if (this.ui.sheetOpen) {
+      this.ui.closeSheets();
+      return true;
+    }
+    switch (this.state.state) {
+      case State.PLAYING:
+      case State.READY:
+        this.pause();
+        return true;
+      case State.PAUSED:
+        void this.home();
+        return true;
+      case State.GAME_OVER:
+        if (this.state.elapsed > 0.4) void this.home();
+        return true;
+      default:
+        return false;
+    }
+  };
+
   private togglePause(): void {
     if (this.state.is(State.PAUSED)) this.resume();
     else this.pause();
@@ -413,6 +486,8 @@ export class GameEngine {
   }
 
   private async home(): Promise<void> {
+    // Leaving a paused run still banks its crystals and stats.
+    if (this.state.is(State.PAUSED) && this.sim.score.stats.time > 0) await this.commitRun();
     if (this.state.is(State.GAME_OVER)) {
       await this.commitRun();
       if (this.ads.shouldShowInterstitial()) await this.ads.showInterstitial();
@@ -429,14 +504,14 @@ export class GameEngine {
     const sx = this.screenX(b.x);
     const sy = this.screenY(b.y);
     if (e.nearMiss) {
-      this.ui.popup(`NEAR MISS +${e.nearPoints}`, 'near', sx, sy - 40);
+      this.ui.popup(t('fx.near', { n: e.nearPoints }), 'near', sx, sy - 40);
       this.audio.nearMiss();
       this.bat.setExpression('scared', 0.45);
       this.haptic(14);
       this.particles.burst(b.x, b.y, 14, 3.2, 0.5, 0.08, 1, 0.82, 0.48);
     }
     if (e.perfect) {
-      this.ui.popup('PERFECT', 'perfect', sx, sy + (e.nearMiss ? 0 : -40));
+      this.ui.popup(t('fx.perfect'), 'perfect', sx, sy + (e.nearMiss ? 0 : -40));
       this.audio.perfect();
     }
     const o = e.outcome;
@@ -444,7 +519,7 @@ export class GameEngine {
       this.ui.popup(`x${o.multiplier}`, 'combo', this.width / 2, this.height * 0.24);
     }
     if (o.echoCombo) {
-      this.ui.popup(`ECHO COMBO ${o.echoCombo}`, 'combo', this.width / 2, this.height * 0.32);
+      this.ui.popup(t('fx.combo', { n: o.echoCombo }), 'combo', this.width / 2, this.height * 0.32);
       this.audio.combo(o.echoCombo / 5);
       this.echo.emit(b.x, b.y, 'combo', this.sim.obstacles.active);
       const c = this.echo.color;
@@ -455,8 +530,13 @@ export class GameEngine {
     const st = this.sim.score.stats;
     if (!this.bestAnnounced && !this.daily && this.sim.score.best > 0 && st.score > this.sim.score.best) {
       this.bestAnnounced = true;
-      this.ui.popup('NEW BEST!', 'super', this.width / 2, this.height * 0.18);
+      this.ui.popup(t('fx.best'), 'super', this.width / 2, this.height * 0.18);
       this.audio.newRecord();
+    }
+    if (!this.daily) {
+      if (st.gates === 1) this.tutorial.trigger('reveal');
+      else if (st.gates === 5) this.tutorial.trigger('perfect', 5000);
+      else if (st.gates === 9 && !this.tutorial.seen('energy')) this.tutorial.trigger('energy', 5000);
     }
   };
 
@@ -468,6 +548,7 @@ export class GameEngine {
     const a = this.shared.uAccent.value;
     this.particles.burst(x, y, 16, 3, 0.6, 0.08, 0.4 + a.r * 0.3, 0.6, 0.7);
     this.ui.popup('+1', 'crystal', this.screenX(x), this.screenY(y) - 24);
+    this.tutorial.trigger('crystal');
   };
 
   private triggerSuper(): void {
@@ -475,7 +556,7 @@ export class GameEngine {
     this.echo.startSuper();
     this.echo.emit(b.x, b.y, 'super', this.sim.obstacles.active);
     this.audio.superEcho();
-    this.ui.popup('SUPER ECHO', 'super', this.width / 2, this.height * 0.4);
+    this.ui.popup(t('fx.super'), 'super', this.width / 2, this.height * 0.4);
     this.rig.addTrauma(0.25);
     this.post.flash = this.saves.data.settings.reducedEffects ? 0.04 : 0.12;
     this.post.flashColor.setRGB(1, 0.85, 0.6);
@@ -486,8 +567,20 @@ export class GameEngine {
     this.env.setBiome(b);
     this.audio.setBiome(BIOMES[b]);
     this.audio.biomeChange();
-    this.ui.banner(BIOMES[b].name, BIOMES[b].subtitle);
-    if (this.progression.reachBiome(b)) this.ui.toast('New biome unlocked', `${BIOMES[b].name} — choose it as a start in Style`);
+    this.ui.banner(BIOMES[b].name, t(`biome.${BIOMES[b].id}` as Key));
+    if (this.progression.reachBiome(b)) this.ui.toast(t('toast.biome'), t('toast.biomeSub', { name: BIOMES[b].name }));
+  };
+
+  /** A web caught the bat: not lethal, but it tears, slows and breaks the chain. */
+  private onWeb = ({ o, x, y }: SimEvents['web']): void => {
+    this.obstacleRenderer.tearWeb(o);
+    this.audio.webTear();
+    this.haptic(18);
+    this.rig.addTrauma(0.15);
+    this.particles.burst(x, y, 26, 2.6, 1.1, 0.07, 0.85, 0.88, 0.95, -1.5);
+    this.ui.popup(t('fx.web'), 'near', this.screenX(x), this.screenY(y) - 40);
+    this.bat.setExpression('scared', 0.6);
+    this.tutorial.trigger('web', 5000);
   };
 
   private onDeath = (hit: HitResult): void => {
@@ -513,6 +606,7 @@ export class GameEngine {
     this.echo.emit(b.x, b.y, 'combo', this.sim.obstacles.active);
     this.gameOverTimer = 0;
     this.gameOverShown = false;
+    this.audio.setIntensity(0.1);
   };
 
   private showGameOver(): void {
@@ -524,7 +618,7 @@ export class GameEngine {
     if (this.daily) {
       const ch = dailyChallenge();
       const prog = Math.min(ch.target, dailyProgress(ch, stats));
-      dailyText = this.progression.dailyState().completed ? 'Daily challenge already completed today' : `${ch.description}: ${prog}/${ch.target}`;
+      dailyText = this.progression.dailyState().completed ? t('go.dailyDone') : `${ch.description}: ${prog}/${ch.target}`;
     }
     const canContinue = !this.continued && stats.score > 0 && this.ads.canShowRewarded('continue');
     if (!canContinue) void this.commitRun();
@@ -546,8 +640,11 @@ export class GameEngine {
     if (this.committed) return;
     this.committed = true;
     const result = this.progression.endRun(this.sim.score.stats, this.crystalMultiplier);
-    if (result.dailyCompleted) this.ui.toast('Daily challenge complete!', `+${result.dailyReward} crystals`);
-    for (const a of result.achievements) this.ui.toast(a.name, `${a.desc} · +${a.reward} crystals`);
+    if (result.dailyCompleted) this.ui.toast(t('toast.daily'), t('toast.reward', { n: result.dailyReward }));
+    for (const a of result.achievements) {
+      const txt = achText(a.id);
+      this.ui.toast(txt.name, t('toast.achievement', { desc: txt.desc, n: a.reward }));
+    }
   }
 
   private async continueWithAd(): Promise<void> {
@@ -573,19 +670,19 @@ export class GameEngine {
     if (this.committed) this.progression.addCrystals(n);
     else this.crystalMultiplier = 2;
     this.ui.updateGameOverCrystals(n * 2);
-    this.ui.toast('Crystals doubled', `+${n} bonus crystals`);
+    this.ui.toast(t('toast.doubled'), t('toast.doubledSub', { n }));
   }
 
   private async share(): Promise<void> {
     const s = this.sim.score.stats.score;
-    const text = `I scored ${s} in ECHO BAT — can you hear your way through the dark?`;
+    const text = t('share.text', { n: s });
     try {
       if (navigator.share) {
         await navigator.share({ title: 'ECHO BAT', text });
         return;
       }
       await navigator.clipboard.writeText(text);
-      this.ui.toast('Copied to clipboard', 'Paste it anywhere to share');
+      this.ui.toast(t('toast.copied'), t('toast.copiedSub'));
     } catch {
       /* user cancelled */
     }
@@ -602,11 +699,7 @@ export class GameEngine {
 
   private haptic(pattern: number | number[]): void {
     if (!this.saves.data.settings.vibration) return;
-    try {
-      navigator.vibrate?.(pattern);
-    } catch {
-      /* unsupported */
-    }
+    vibrate(pattern);
   }
 
   private screenX(x: number): number {
@@ -665,6 +758,7 @@ export class GameEngine {
     }
 
     this.updateVisuals(dt);
+    this.scene.background = this.env.renderBackground(this.renderer, this.rig.camera);
     this.post.render(dt, this.time);
   };
 
@@ -708,7 +802,8 @@ export class GameEngine {
     this.rig.follow(this.batPos.x, this.batPos.y);
 
     const st = this.sim.score.stats;
-    this.ui.updateHud(st.score, this.sim.combo.multiplier, st.crystals, this.sim.combo.chain);
+    this.ui.updateHud(st.score, this.sim.combo.multiplier, st.crystals, this.sim.combo.chain, this.echo.energy);
+    this.audio.setIntensity(this.echo.superTime > 0 ? 1 : 0.35 + Math.min(0.5, (this.sim.combo.multiplier - 1) * 0.12 + st.gates * 0.004));
     this.ui.setSuper(this.echo.superTime / 6);
     if (this.crystalStreakTimer > 0) this.crystalStreakTimer -= dt;
 
@@ -794,7 +889,7 @@ export class GameEngine {
     this.obstacleRenderer.forEachPickup(this.glowCallback);
     this.glows.update(0);
     this.particles.update(dt);
-    this.env.update(dt, this.rig.camera, this.state.is(State.MENU) ? 1.25 : 1);
+    this.env.update(dt, this.rig.camera, this.state.is(State.MENU) ? 1.2 : 0.8);
     this.rig.update(dt);
     this.audio.update(dt);
     // Post: echo distortion in screen space, flash decay.

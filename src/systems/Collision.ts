@@ -22,12 +22,14 @@ export interface Collider {
   n: number;
   /** True when the collider follows the obstacle's vertical motion. */
   moving: boolean;
+  /** Soft colliders (spider webs) slow the bat down instead of killing it. */
+  soft: boolean;
   /** Index of the piece this collider belongs to (for echo contact effects). */
   piece: number;
 }
 
 export function createCollider(): Collider {
-  return { type: ColliderType.Circle, ax: 0, ay: 0, bx: 0, by: 0, r: 0, pts: new Float64Array(8), n: 0, moving: false, piece: 0 };
+  return { type: ColliderType.Circle, ax: 0, ay: 0, bx: 0, by: 0, r: 0, pts: new Float64Array(8), n: 0, moving: false, soft: false, piece: 0 };
 }
 
 export function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {

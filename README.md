@@ -8,7 +8,7 @@ Tudo é procedural: geometria, texturas (em shaders GLSL), partículas e áudio 
 
 ## Requisitos
 
-- Node.js 20 ou superior (testado com Node 22)
+- Node.js 20 ou superior para o jogo web (testado com Node 22); Node 24+ para os comandos `npx cap`
 - Para exportar para Android: Android Studio, com Android SDK e JDK 17 ou superior
 
 ## Instalação e execução
@@ -19,6 +19,7 @@ npm run dev      # servidor de desenvolvimento (http://localhost:5173, também a
 npm run build    # typecheck + build de produção em dist/
 npm run preview  # serve o build de produção
 npm test         # testes unitários e de simulação (Vitest)
+npm run test:e2e # smoke test no browser real (precisa de build e de Playwright)
 ```
 
 Para testar num telemóvel durante o desenvolvimento, abre o endereço de rede que o `npm run dev` mostra (por exemplo `http://192.168.1.20:5173`), com o telemóvel na mesma rede Wi-Fi.
@@ -30,34 +31,59 @@ Para testar num telemóvel durante o desenvolvimento, abre o endereço de rede q
 | Mobile | Tocar em qualquer zona livre do ecrã |
 | Desktop | Clique do rato ou **Espaço** / **↑** / **W** |
 | Pausa | Botão ⏸, **Esc** ou **P**. O jogo também pausa sozinho quando perde o foco. |
-| Game over | **RETRY**, ou **Espaço** para reiniciar logo |
+| Game over | **REPETIR**, ou **Espaço** para reiniciar logo |
+| Android | Botão **voltar**: fecha painéis, pausa e volta ao menu |
 
 ---
 
-## Exportar para Android (Capacitor)
+## Mecânicas (v1.1)
 
-O projeto já inclui `capacitor.config.ts` (appId `com.echobat.game`, `webDir: dist`).
+- **Energia do eco.** Cada toque emite um eco com a energia disponível nesse momento. Um toque deixa 35% da energia, que recupera de forma exponencial em cerca de 1,5 s. Tocar sem parar dá ecos curtos e fracos; esperar entre toques dá um **eco carregado** que vai muito mais longe. A barra **ECO** no fundo do ecrã mostra a carga. Durante o Super Echo a energia fica sempre cheia.
+- **Escuridão real.** A luz ambiente é mínima. Sem ecos só se vêem silhuetas muito ténues, e a caverna "lembra-se" pouco tempo do que foi revelado.
+- **Teias não matam.** Uma teia prende o morcego: fica mais lento durante 0,8 s, perde impulso vertical e a cadeia de combo. A teia rasga-se e só apanha uma vez.
+- **Tutorial contextual.** Na primeira partida aparecem dicas curtas no momento em que cada mecânica importa: tocar, revelar, energia, centro perfeito, cristais e teias. Enquanto as dicas principais não forem vistas, os primeiros 12 portões são mais largos (modo assistido; nunca no desafio diário). Pode ser repetido em *Definições → Repetir tutorial*.
+- **Música generativa.** Sinos e pads em escalas próprias de cada bioma, num agendador com antecipação, sem ficheiros de áudio. A intensidade sobe com o multiplicador e com o Super Echo.
+- **Idiomas.** Português e inglês, com deteção automática e escolha em *Definições → Idioma*. Os textos estão em `src/i18n/i18n.ts`.
+
+---
+
+## Android (Capacitor)
+
+O projeto nativo já está em `android/`, gerado com `npx cap add android` e ajustado por `scripts/android-setup.mjs`:
+
+- atividade só em retrato, ecrã inteiro imersivo (as barras do sistema aparecem com um gesto);
+- permissão `VIBRATE`, `versionCode`/`versionName` lidos do `package.json` (1.1.0 → 10100);
+- splash escuro escondido pelo próprio jogo quando o primeiro frame está pronto.
+
+Integrações nativas em `src/platform/Native.ts`. Só são carregadas na app; na web o jogo usa as APIs do browser.
+
+| Plugin | Uso |
+|---|---|
+| `@capacitor/app` | Botão "voltar": fecha painéis, pausa, sai da partida e, no menu, sai da app. Pausa automática em segundo plano. |
+| `@capacitor/haptics` | Vibração nativa (impacto leve, médio ou forte). |
+| `@capacitor/preferences` | Cópia de segurança do save. É restaurada se a WebView perder o `localStorage`. |
+| `@capacitor/status-bar` | Barra de estado escondida, conteúdo por baixo. |
+| `@capacitor/splash-screen` | Splash escuro sem spinner. |
 
 ```bash
-npm run build
-npx cap add android        # só na primeira vez: cria a pasta android/
-npx cap sync android       # copia dist/ para o projeto nativo
-npx cap open android       # abre no Android Studio
+npm run cap:android     # build + cap sync android + patches
+npx cap open android    # abre no Android Studio
 ```
 
-Atalhos: `npm run cap:sync` faz build + sync e `npm run cap:android` faz build + sync + abre o Android Studio.
+O Capacitor CLI 9 exige **Node 24+**.
 
-Ajustes recomendados depois do `cap add android`, em `android/app/src/main/AndroidManifest.xml`, na `<activity>` principal:
+**Ícones e splash.** As fontes PNG estão em `resources/`: `icon-only`, `icon-foreground`, `icon-background`, `splash` e `feature-graphic` (1024×500, para a Play Store). São geradas a partir de `public/icon.svg` com `npm run resources`, que precisa de Playwright. Para criar todas as densidades Android:
 
-```xml
-android:screenOrientation="portrait"
-android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-android:hardwareAccelerated="true"
+```bash
+npx @capacitor/assets generate --android
 ```
 
-Para vibração em todos os dispositivos, garante que existe `<uses-permission android:name="android.permission.VIBRATE" />`. O jogo usa `navigator.vibrate`, que a WebView do Android suporta.
+Para gerar o AAB de publicação: Android Studio → *Build → Generate Signed Bundle / APK*. Os passos completos estão em [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md).
 
-Para gerar o APK ou AAB de publicação: Android Studio → *Build → Generate Signed Bundle / APK*.
+Documentos para a loja:
+
+- [`docs/PRIVACY.md`](docs/PRIVACY.md): política de privacidade (PT/EN);
+- [`docs/STORE_LISTING.md`](docs/STORE_LISTING.md): textos da ficha e respostas de *Data safety* e *Content rating*.
 
 ---
 
@@ -97,7 +123,10 @@ src/
 │   └── ProceduralGeometry.ts   Estalactites, colunas, cristais, rochas, teias, criaturas…
 ├── biomes/biomes.ts            Dark Hollow, Crystal Abyss, Fungal Kingdom, Frozen Depths,
 │                               Infernal Core, Ancient Ruins, Void (definidos só como dados)
-├── audio/AudioManager.ts       Áudio 100% procedural + reverb de caverna por convolução
+├── audio/AudioManager.ts       Áudio e música generativa 100% procedurais + reverb por convolução
+├── i18n/i18n.ts                Textos PT/EN, deteção de idioma
+├── tutorial/Tutorial.ts        Dicas contextuais da primeira partida (flags no save)
+├── platform/Native.ts          Ponte Capacitor: voltar, haptics, save nativo, barra de estado, splash
 ├── progression/
 │   ├── SaveManager.ts          Persistência versionada em localStorage
 │   ├── ProgressionManager.ts   Moeda, desbloqueios, conquistas, estatísticas
@@ -166,4 +195,7 @@ Em desenvolvimento só existe o `MockAdProvider`. Mostra um ecrã claramente mar
 - combos, multiplicador e Super Echo;
 - persistência (dados corrompidos, merge de saves antigos, reset);
 - progressão (recorde, conquistas, loja, biomas, desafio diário);
-- política de anúncios.
+- política de anúncios;
+- teias não letais (abrandam e quebram o combo uma só vez), energia do eco, modo assistido, traduções completas e tutorial.
+
+`npm run test:e2e` (`scripts/smoke.mjs`) serve o build e joga-o em Chromium headless. Verifica menu, mudança de idioma, loja, tutorial, autopiloto, pausa, game over, gravação única da partida e ausência de erros na consola. Com `SMOKE_SHOTS=./shots` também guarda capturas de ecrã.

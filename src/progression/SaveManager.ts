@@ -1,3 +1,4 @@
+import type { LangSetting } from '../i18n/i18n';
 import type { QualitySetting } from '../systems/PerformanceManager';
 
 export interface Settings {
@@ -7,6 +8,7 @@ export interface Settings {
   reducedEffects: boolean;
   quality: QualitySetting;
   showFps: boolean;
+  language: LangSetting;
 }
 
 export interface SaveData {
@@ -35,10 +37,13 @@ export interface SaveData {
   daily: { date: string; best: number; completed: boolean };
   ads: { removed: boolean; runsSinceInterstitial: number; lastInterstitial: number };
   premium: string[];
+  /** Highest tutorial step completed (see Tutorial.ts). */
+  tutorial: number;
 }
 
 export const SAVE_VERSION = 1;
-const KEY = 'echobat.save.v1';
+export const SAVE_KEY = 'echobat.save.v1';
+const KEY = SAVE_KEY;
 
 export function defaultSave(): SaveData {
   return {
@@ -63,10 +68,11 @@ export function defaultSave(): SaveData {
     equipped: { skin: 'nocturne', wave: 'cyan', trail: 'mist', biome: 0 },
     unlockedBiomes: 1,
     achievements: {},
-    settings: { music: true, sfx: true, vibration: true, reducedEffects: false, quality: 'auto', showFps: false },
+    settings: { music: true, sfx: true, vibration: true, reducedEffects: false, quality: 'auto', showFps: false, language: 'auto' },
     daily: { date: '', best: 0, completed: false },
     ads: { removed: false, runsSinceInterstitial: 0, lastInterstitial: 0 },
     premium: [],
+    tutorial: 0,
   };
 }
 
@@ -93,6 +99,9 @@ export interface StorageLike {
 /** Versioned local persistence. Corrupted / missing data falls back to defaults. */
 export class SaveManager {
   data: SaveData;
+
+  /** Optional mirror (e.g. native Preferences) called with every saved JSON. */
+  onSave: ((json: string) => void) | null = null;
 
   constructor(private storage: StorageLike | null = SaveManager.defaultStorage()) {
     this.data = this.load();
@@ -124,8 +133,10 @@ export class SaveManager {
   }
 
   save(): void {
+    const json = JSON.stringify(this.data);
+    this.onSave?.(json);
     try {
-      this.storage?.setItem(KEY, JSON.stringify(this.data));
+      this.storage?.setItem(KEY, json);
     } catch {
       /* storage full or unavailable: progress stays in memory */
     }

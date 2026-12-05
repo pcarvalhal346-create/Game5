@@ -23,21 +23,21 @@ export const WORLD = {
   /** Distance from the bat to the first gate at the start of a run. */
   firstGateDistance: 9,
   /** Horizontal position of the bat inside the view, as a fraction of the half width (negative = left). */
-  batScreenOffset: -0.42,
+  batScreenOffset: -0.5,
   /** Minimum horizontal world width that must be visible (portrait phones). */
-  minVisibleWidth: 6.2,
+  minVisibleWidth: 7.0,
   /** Vertical world height that must be visible. */
   visibleHeight: 10.6,
 } as const;
 
 export const DIFFICULTY = {
-  speedStart: 3.0,
-  speedMax: 5.3,
+  speedStart: 2.8,
+  speedMax: 5.0,
   /** Gates needed to reach the maximum difficulty curve. */
-  rampGates: 90,
+  rampGates: 120,
   gapStart: 3.35,
   gapMin: 2.3,
-  spacingStart: 5.8,
+  spacingStart: 6.2,
   spacingMin: 4.4,
   /**
    * Conservative sustained climb rate (units / second) used to guarantee that
@@ -55,6 +55,12 @@ export const ECHO = {
   superLifetime: 2.8,
   superRadius: 24,
   superDuration: 6,
+  /**
+   * Echo energy: a pulse fired with full energy is large and bright; rapid
+   * tapping leaves only weak, short pulses. Waiting is a strategic choice.
+   */
+  energyRegen: 1.6,
+  energyKeep: 0.35,
 } as const;
 
 export const SCORING = {

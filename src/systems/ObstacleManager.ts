@@ -23,9 +23,9 @@ export class ObstacleManager {
     return this.active.length;
   }
 
-  reset(seed: number, startX: number, startBiome: number): void {
+  reset(seed: number, startX: number, startBiome: number, assist = false): void {
     this.clear();
-    this.generator.reset(seed, startX, startBiome);
+    this.generator.reset(seed, startX, startBiome, assist);
   }
 
   clear(): void {

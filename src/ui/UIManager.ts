@@ -1,11 +1,14 @@
 import { BIOMES } from '../biomes/biomes';
 import { Emitter } from '../core/Events';
 import type { AdManager } from '../ads/AdManager';
+import { type Key, type LangSetting, achText, t } from '../i18n/i18n';
 import { ACHIEVEMENTS, SKINS, TRAILS, WAVES } from '../progression/catalog';
 import type { ProgressionManager, ShopCategory } from '../progression/ProgressionManager';
 import type { Settings } from '../progression/SaveManager';
 import type { RunStats } from '../systems/ScoreManager';
 import { ICONS } from './icons';
+
+export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
 
 export interface UIEvents {
   play: void;
@@ -21,6 +24,7 @@ export interface UIEvents {
   cosmetics: void;
   resetProgress: void;
   removeAds: void;
+  replayTutorial: void;
   click: void;
   screen: string;
 }
@@ -42,7 +46,7 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /**
- * DOM-based interface layered over the WebGL canvas. Lightweight, accessible,
+ * DOM-based interface layered over the WebGL canvas. Lightweight, localised,
  * respects safe areas, and never blocks the main "tap anywhere" action.
  */
 export class UIManager {
@@ -58,12 +62,15 @@ export class UIManager {
   private lastScore = -1;
   private lastMult = -1;
   private lastCrystals = -1;
+  private lastEnergy = -1;
   private resetArmed = false;
+  private hintTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(container: HTMLElement, private progression: ProgressionManager, private ads: AdManager) {
     this.root = document.createElement('div');
     this.root.id = 'ui';
     container.appendChild(this.root);
+    this.root.addEventListener('click', this.onClick);
     this.build();
   }
 
@@ -71,30 +78,35 @@ export class UIManager {
     return `<button class="btn ${cls}" data-act="${act}">${icon}<span>${label}</span></button>`;
   }
 
-  private build(): void {
+  /** (Re)builds the DOM. Called again when the language changes. */
+  build(): void {
+    const visible = [...this.screens].filter(([, s]) => s.classList.contains('visible')).map(([id]) => id);
+    this.screens.clear();
+    this.el = {};
+    this.popups = [];
     this.root.innerHTML = `
       <div class="screen menu" data-screen="menu">
         <header class="logo">
           <div class="logo-rings"><i></i><i></i><i></i></div>
           <h1><span>ECHO</span><span>BAT</span></h1>
-          <p class="tagline">Listen to the dark</p>
+          <p class="tagline">${t('menu.tagline')}</p>
         </header>
         <div class="menu-spacer"></div>
         <div class="menu-bottom ui-block">
           <div class="menu-stats">
-            <div class="chip"><small>BEST</small><b data-bind="best">0</b></div>
+            <div class="chip"><small>${t('menu.best')}</small><b data-bind="best">0</b></div>
             <div class="chip crystal">${ICONS.crystal}<b data-bind="crystals">0</b></div>
           </div>
-          ${this.btn('PLAY', 'primary big', 'play', ICONS.play)}
+          ${this.btn(t('menu.play'), 'primary big', 'play', ICONS.play)}
           <button class="daily-card" data-act="daily">
             <span class="daily-icon">${ICONS.calendar}</span>
-            <span class="daily-text"><small>DAILY CHALLENGE</small><b data-bind="dailyDesc"></b></span>
+            <span class="daily-text"><small>${t('menu.daily')}</small><b data-bind="dailyDesc"></b></span>
             <span class="daily-state" data-bind="dailyState"></span>
           </button>
           <nav class="icon-row">
-            <button class="icon-btn" data-act="open-customize" aria-label="Customize">${ICONS.palette}<span>Style</span></button>
-            <button class="icon-btn" data-act="open-stats" aria-label="Achievements">${ICONS.trophy}<span>Records</span></button>
-            <button class="icon-btn" data-act="open-settings" aria-label="Settings">${ICONS.gear}<span>Settings</span></button>
+            <button class="icon-btn" data-act="open-customize">${ICONS.palette}<span>${t('menu.style')}</span></button>
+            <button class="icon-btn" data-act="open-stats">${ICONS.trophy}<span>${t('menu.records')}</span></button>
+            <button class="icon-btn" data-act="open-settings">${ICONS.gear}<span>${t('menu.settings')}</span></button>
           </nav>
         </div>
       </div>
@@ -108,44 +120,44 @@ export class UIManager {
           </div>
           <button class="icon-btn small hud-pause" data-act="pause" aria-label="Pause">${ICONS.pause}</button>
         </div>
-        <div class="super-bar" data-bind="superBar"><i></i><span>SUPER ECHO</span></div>
+        <div class="super-bar" data-bind="superBar"><i></i><span>${t('hud.super')}</span></div>
         <div class="combo-dots" data-bind="comboDots"></div>
+        <div class="energy" data-bind="energy"><span>${t('hud.echo')}</span><i><b></b></i></div>
         <div class="popups" data-bind="popups"></div>
         <div class="banner" data-bind="banner"><small></small><b></b></div>
+        <div class="hint" data-bind="hint"></div>
         <div class="fps" data-bind="fps"></div>
       </div>
 
       <div class="screen ready" data-screen="ready">
         <div class="ready-hint">
           <div class="tap-ring"><i></i><i></i></div>
-          <b>TAP TO ECHO</b>
-          <small>Tap · Click · Space — each pulse lifts you and reveals the cave</small>
+          <b>${t('ready.title')}</b>
+          <small>${t('ready.sub')}</small>
         </div>
       </div>
 
       <div class="screen pause modal" data-screen="pause">
         <div class="panel ui-block">
-          <h2>PAUSED</h2>
-          ${this.btn('RESUME', 'primary big', 'resume', ICONS.play)}
-          <div class="row">
-            ${this.btn('HOME', 'ghost', 'home', ICONS.home)}
-          </div>
+          <h2>${t('pause.title')}</h2>
+          ${this.btn(t('pause.resume'), 'primary big', 'resume', ICONS.play)}
+          <div class="row">${this.btn(t('common.home'), 'ghost', 'home', ICONS.home)}</div>
           <div class="quick-toggles" data-bind="pauseToggles"></div>
         </div>
       </div>
 
       <div class="screen gameover modal" data-screen="gameover">
         <div class="panel ui-block">
-          <div class="go-title" data-bind="goTitle">GAME OVER</div>
+          <div class="go-title" data-bind="goTitle"></div>
           <div class="go-score" data-bind="goScore">0</div>
           <div class="go-best" data-bind="goBest"></div>
           <div class="go-daily" data-bind="goDaily"></div>
           <div class="go-stats" data-bind="goStats"></div>
-          <button class="btn ad" data-act="continueAd" data-bind="goContinue">${ICONS.ad}<span>CONTINUE</span><small>watch ad</small></button>
-          ${this.btn('RETRY', 'primary big', 'retry', ICONS.retry)}
+          <button class="btn ad" data-act="continueAd" data-bind="goContinue">${ICONS.ad}<span>${t('go.continue')}</span><small>${t('go.watchAd')}</small></button>
+          ${this.btn(t('common.retry'), 'primary big', 'retry', ICONS.retry)}
           <div class="row">
-            ${this.btn('HOME', 'ghost', 'home', ICONS.home)}
-            ${this.btn('SHARE', 'ghost', 'share', ICONS.share)}
+            ${this.btn(t('common.home'), 'ghost', 'home', ICONS.home)}
+            ${this.btn(t('common.share'), 'ghost', 'share', ICONS.share)}
             <button class="btn ghost" data-act="doubleAd" data-bind="goDouble">${ICONS.ad}<span>x2</span>${ICONS.crystal}</button>
           </div>
         </div>
@@ -153,9 +165,9 @@ export class UIManager {
 
       <div class="screen sheet" data-screen="customize">
         <div class="panel ui-block">
-          <div class="sheet-head"><h2>STYLE</h2><div class="chip crystal">${ICONS.crystal}<b data-bind="shopCrystals">0</b></div><button class="icon-btn small" data-act="close" aria-label="Close">${ICONS.close}</button></div>
+          <div class="sheet-head"><h2>${t('shop.title')}</h2><div class="chip crystal">${ICONS.crystal}<b data-bind="shopCrystals">0</b></div><button class="icon-btn small" data-act="close" aria-label="${t('common.close')}">${ICONS.close}</button></div>
           <div class="tabs" data-bind="tabs">
-            <button data-tab="skins">Bats</button><button data-tab="waves">Echo</button><button data-tab="trails">Trails</button><button data-tab="biomes">Biomes</button>
+            <button data-tab="skins">${t('shop.bats')}</button><button data-tab="waves">${t('shop.echo')}</button><button data-tab="trails">${t('shop.trails')}</button><button data-tab="biomes">${t('shop.biomes')}</button>
           </div>
           <div class="grid" data-bind="shopGrid"></div>
         </div>
@@ -163,21 +175,22 @@ export class UIManager {
 
       <div class="screen sheet" data-screen="stats">
         <div class="panel ui-block">
-          <div class="sheet-head"><h2>RECORDS</h2><button class="icon-btn small" data-act="close" aria-label="Close">${ICONS.close}</button></div>
+          <div class="sheet-head"><h2>${t('stats.title')}</h2><button class="icon-btn small" data-act="close" aria-label="${t('common.close')}">${ICONS.close}</button></div>
           <div class="stats-list" data-bind="statsList"></div>
-          <h3>ACHIEVEMENTS</h3>
+          <h3>${t('stats.achievements')}</h3>
           <div class="ach-list" data-bind="achList"></div>
         </div>
       </div>
 
       <div class="screen sheet" data-screen="settings">
         <div class="panel ui-block">
-          <div class="sheet-head"><h2>SETTINGS</h2><button class="icon-btn small" data-act="close" aria-label="Close">${ICONS.close}</button></div>
+          <div class="sheet-head"><h2>${t('settings.title')}</h2><button class="icon-btn small" data-act="close" aria-label="${t('common.close')}">${ICONS.close}</button></div>
           <div class="settings-list" data-bind="settingsList"></div>
           <div class="settings-extra">
-            <button class="btn ghost" data-act="removeAds" data-bind="removeAdsBtn"><span>Remove ads (mock purchase)</span></button>
-            <button class="btn danger" data-act="resetProgress" data-bind="resetBtn"><span>Reset progress</span></button>
-            <p class="fineprint">ECHO BAT v1.0 · offline · procedural audio &amp; graphics<br/>Ads and purchases are development mocks.</p>
+            <button class="btn ghost" data-act="replayTutorial"><span>${t('settings.tutorial')}</span></button>
+            <button class="btn ghost" data-act="removeAds" data-bind="removeAdsBtn"><span></span></button>
+            <button class="btn danger" data-act="resetProgress" data-bind="resetBtn"><span>${t('settings.reset')}</span></button>
+            <p class="fineprint">${t('settings.privacy')}<br/>${t('settings.fine', { v: APP_VERSION })}</p>
           </div>
         </div>
       </div>
@@ -193,15 +206,17 @@ export class UIManager {
       this.el.popups.appendChild(p);
       this.popups.push(p);
     }
-    this.root.addEventListener('click', this.onClick);
     this.el.tabs.addEventListener('click', (e) => {
-      const t = (e.target as HTMLElement).closest('button')?.dataset.tab;
-      if (t) {
-        this.shopTab = t as ShopCategory | 'biomes';
+      const tab = (e.target as HTMLElement).closest('button')?.dataset.tab;
+      if (tab) {
+        this.shopTab = tab as ShopCategory | 'biomes';
         this.events.emit('click', undefined);
         this.renderShop();
       }
     });
+    this.lastScore = this.lastMult = this.lastCrystals = this.lastEnergy = -1;
+    this.toastBusy = false;
+    for (const id of visible) this.screens.get(id)?.classList.add('visible');
   }
 
   private onClick = (e: MouseEvent): void => {
@@ -228,10 +243,10 @@ export class UIManager {
       case 'resetProgress':
         if (!this.resetArmed) {
           this.resetArmed = true;
-          this.el.resetBtn.querySelector('span')!.textContent = 'Tap again to confirm reset';
+          this.el.resetBtn.querySelector('span')!.textContent = t('settings.resetConfirm');
           setTimeout(() => {
             this.resetArmed = false;
-            this.el.resetBtn.querySelector('span')!.textContent = 'Reset progress';
+            if (this.el.resetBtn) this.el.resetBtn.querySelector('span')!.textContent = t('settings.reset');
           }, 3000);
         } else {
           this.resetArmed = false;
@@ -256,6 +271,10 @@ export class UIManager {
         this.events.emit('settings', this.progression.data.settings);
         this.renderSettings();
         break;
+      case 'language':
+        this.progression.data.settings.language = b.dataset.value as LangSetting;
+        this.events.emit('settings', this.progression.data.settings);
+        break;
       default:
         this.events.emit(act as keyof UIEvents, undefined as never);
     }
@@ -271,6 +290,10 @@ export class UIManager {
 
   private close(id: ScreenId): void {
     this.screens.get(id)!.classList.remove('visible');
+  }
+
+  get sheetOpen(): boolean {
+    return this.root.classList.contains('sheet-open');
   }
 
   closeSheets(): void {
@@ -296,6 +319,7 @@ export class UIManager {
     this.el.dailyState.innerHTML = st.completed ? `${ICONS.check}` : `+${ch.reward}${ICONS.crystal}`;
     this.el.dailyState.classList.toggle('done', st.completed);
     this.only('menu');
+    this.hint(null);
   }
 
   showReady(): void {
@@ -312,34 +336,29 @@ export class UIManager {
     this.only('hud', 'pause');
   }
 
-  hideAll(): void {
-    this.only();
-    this.root.classList.remove('playing');
-  }
-
   showGameOver(d: GameOverData): void {
     const s = d.stats;
-    this.el.goTitle.textContent = d.newBest ? 'NEW RECORD' : d.daily ? 'DAILY RUN' : 'GAME OVER';
+    this.el.goTitle.textContent = d.newBest ? t('go.record') : d.daily ? t('go.dailyRun') : t('go.over');
     this.el.goTitle.classList.toggle('record', d.newBest);
     this.el.goScore.textContent = String(s.score);
-    this.el.goBest.textContent = d.daily ? '' : `BEST ${d.best}`;
+    this.el.goBest.textContent = d.daily ? '' : t('go.best', { n: d.best });
     this.el.goDaily.textContent = d.dailyText ?? '';
     this.el.goDaily.style.display = d.dailyText ? '' : 'none';
     const chips: Array<[string, string]> = [
-      [`+${d.crystalsEarned}`, 'crystals'],
-      [String(s.gates), 'gates'],
-      [String(s.nearMisses), 'near miss'],
-      [String(s.perfects), 'perfect'],
-      [`x${s.bestMultiplier}`, 'best mult'],
-      [fmtTime(s.time), 'time'],
+      [`+${d.crystalsEarned}`, t('go.crystals')],
+      [String(s.gates), t('go.gates')],
+      [String(s.nearMisses), t('go.near')],
+      [String(s.perfects), t('go.perfect')],
+      [`x${s.bestMultiplier}`, t('go.mult')],
+      [fmtTime(s.time), t('go.time')],
     ];
     this.el.goStats.innerHTML = chips.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
     this.el.goContinue.style.display = d.canContinue ? '' : 'none';
     this.el.goDouble.style.display = d.canDouble ? '' : 'none';
     this.only('hud', 'gameover');
     this.root.classList.remove('playing');
-    const retry = this.screens.get('gameover')!.querySelector<HTMLButtonElement>('[data-act="retry"]');
-    retry?.focus({ preventScroll: true });
+    this.hint(null);
+    this.screens.get('gameover')!.querySelector<HTMLButtonElement>('[data-act="retry"]')?.focus({ preventScroll: true });
   }
 
   updateGameOverCrystals(n: number): void {
@@ -348,13 +367,9 @@ export class UIManager {
     this.el.goDouble.style.display = 'none';
   }
 
-  hideContinue(): void {
-    this.el.goContinue.style.display = 'none';
-  }
-
   // --- HUD ------------------------------------------------------------------------------
 
-  updateHud(score: number, mult: number, crystals: number, chain: number): void {
+  updateHud(score: number, mult: number, crystals: number, chain: number, energy: number): void {
     if (score !== this.lastScore) {
       this.el.score.textContent = String(score);
       if (this.lastScore >= 0 && score > this.lastScore) this.bump(this.el.score);
@@ -379,17 +394,23 @@ export class UIManager {
       for (let i = 0; i < 5; i++) h += i < dots ? '<i class="on"></i>' : '<i></i>';
       this.el.comboDots.innerHTML = dots > 0 ? h : '';
     }
+    const e = Math.round(energy * 50) / 50;
+    if (e !== this.lastEnergy) {
+      this.lastEnergy = e;
+      (this.el.energy.querySelector('b') as HTMLElement).style.transform = `scaleX(${e})`;
+      this.el.energy.classList.toggle('full', e >= 0.94);
+    }
   }
 
   resetHud(): void {
-    this.lastScore = this.lastMult = this.lastCrystals = -1;
-    this.updateHud(0, 1, 0, 0);
+    this.lastScore = this.lastMult = this.lastCrystals = this.lastEnergy = -1;
+    this.updateHud(0, 1, 0, 0, 1);
     this.setSuper(0);
   }
 
-  setSuper(t: number): void {
-    this.el.superBar.classList.toggle('on', t > 0);
-    (this.el.superBar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, Math.min(1, t))})`;
+  setSuper(v: number): void {
+    this.el.superBar.classList.toggle('on', v > 0);
+    (this.el.superBar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`;
   }
 
   private bump(e: HTMLElement): void {
@@ -419,21 +440,37 @@ export class UIManager {
     b.classList.add('show');
   }
 
+  /** Tutorial / contextual hint bubble. `null` hides it. */
+  hint(text: string | null, duration = 3800): void {
+    const h = this.el.hint;
+    if (this.hintTimer) clearTimeout(this.hintTimer);
+    this.hintTimer = null;
+    if (!text) {
+      h.classList.remove('show');
+      return;
+    }
+    h.textContent = text;
+    h.classList.remove('show');
+    void h.offsetWidth;
+    h.classList.add('show');
+    this.hintTimer = setTimeout(() => h.classList.remove('show'), duration);
+  }
+
   toast(title: string, sub: string): void {
     this.toastQueue.push({ title, sub });
     if (!this.toastBusy) this.nextToast();
   }
 
   private nextToast(): void {
-    const t = this.toastQueue.shift();
-    if (!t) {
+    const item = this.toastQueue.shift();
+    if (!item) {
       this.toastBusy = false;
       return;
     }
     this.toastBusy = true;
     const el = this.el.toast;
-    el.querySelector('b')!.textContent = t.title;
-    el.querySelector('small')!.textContent = t.sub;
+    el.querySelector('b')!.textContent = item.title;
+    el.querySelector('small')!.textContent = item.sub;
     el.classList.add('show');
     setTimeout(() => {
       el.classList.remove('show');
@@ -469,10 +506,10 @@ export class UIManager {
       html = BIOMES.map((b, i) => {
         const unlocked = p.isBiomeUnlocked(i);
         const eq = p.data.equipped.biome === i;
-        const state = eq ? '<em class="eq">Start here</em>' : unlocked ? '<em>Select</em>' : `<em class="locked">${ICONS.lock} Reach it in a run</em>`;
+        const state = eq ? `<em class="eq">${t('shop.startHere')}</em>` : unlocked ? `<em>${t('shop.select')}</em>` : `<em class="locked">${ICONS.lock} ${t('shop.reach')}</em>`;
         return `<button class="card ${eq ? 'equipped' : ''} ${unlocked ? '' : 'locked'}" data-act="shop" data-cat="biomes" data-id="${i}">
           <span class="swatch biome" style="--a:${hex(b.accent)};--b:${hex(b.skyBottom)};--c:${hex(b.accent2)}"></span>
-          <b>${b.name}</b><small>${b.subtitle}</small>${state}</button>`;
+          <b>${b.name}</b><small>${t(`biome.${b.id}` as Key)}</small>${state}</button>`;
       }).join('');
     } else {
       const list = this.shopTab === 'skins' ? SKINS : this.shopTab === 'waves' ? WAVES : TRAILS;
@@ -481,24 +518,22 @@ export class UIManager {
         .map((item) => {
           const owned = p.owns(this.shopTab as ShopCategory, item.id);
           const eq = equipped === item.id;
-          let swatch = '';
+          let swatch: string;
           if (this.shopTab === 'skins') {
             const c = (item as (typeof SKINS)[number]).colors;
             swatch = `<span class="swatch bat" style="--a:${hex(c.body)};--b:${hex(c.belly)};--c:${hex(c.glow)};--d:${hex(c.iris)}"><i></i><i></i></span>`;
           } else if (this.shopTab === 'waves') {
             swatch = `<span class="swatch wave" style="--a:${hex((item as (typeof WAVES)[number]).color)}"></span>`;
           } else {
-            const t = item as (typeof TRAILS)[number];
-            swatch = `<span class="swatch trail ${t.style}" style="--a:${hex(t.color)}"></span>`;
+            const tr = item as (typeof TRAILS)[number];
+            swatch = `<span class="swatch trail ${tr.style}" style="--a:${hex(tr.color)}"></span>`;
           }
           const skin = item as (typeof SKINS)[number];
           let state: string;
-          if (eq) state = '<em class="eq">Equipped</em>';
-          else if (owned) state = '<em>Equip</em>';
-          else if (skin.achievement) {
-            const a = ACHIEVEMENTS.find((x) => x.id === skin.achievement);
-            state = `<em class="locked">${ICONS.lock} ${a?.desc ?? 'Achievement'}</em>`;
-          } else if (skin.premium) state = '<em class="premium">Premium · mock</em>';
+          if (eq) state = `<em class="eq">${t('shop.equipped')}</em>`;
+          else if (owned) state = `<em>${t('shop.equip')}</em>`;
+          else if (skin.achievement) state = `<em class="locked">${ICONS.lock} ${achText(skin.achievement).desc}</em>`;
+          else if (skin.premium) state = `<em class="premium">${t('shop.premium')}</em>`;
           else state = `<em class="${p.canAfford(item.cost) ? 'cost' : 'cost poor'}">${ICONS.crystal}${item.cost}</em>`;
           return `<button class="card ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}" data-act="shop" data-cat="${this.shopTab}" data-id="${item.id}">${swatch}<b>${item.name}</b>${state}</button>`;
         })
@@ -524,11 +559,11 @@ export class UIManager {
           p.equip('skins', id);
         }
       } else if (cat === 'skins' && skin?.achievement) {
-        this.toast('Locked', 'Unlock it through its achievement');
+        this.toast(t('shop.locked'), t('shop.lockedSub'));
       } else if (p.buy(cat, id)) {
         p.equip(cat, id);
       } else {
-        this.toast('Not enough crystals', 'Collect Echo Crystals while flying');
+        this.toast(t('shop.poor'), t('shop.poorSub'));
       }
     }
     this.events.emit('cosmetics', undefined);
@@ -539,24 +574,25 @@ export class UIManager {
   private renderStats(): void {
     const s = this.progression.data.stats;
     const d = this.progression.data;
-    const rows: Array<[string, string]> = [
-      ['Best score', String(d.best)],
-      ['Runs', String(s.runs)],
-      ['Obstacles passed', String(s.gates)],
-      ['Crystals collected', String(s.crystals)],
-      ['Near misses', String(s.nearMisses)],
-      ['Perfect gates', String(s.perfects)],
-      ['Best echo combo', String(s.bestChain)],
-      ['Best multiplier', `x${s.bestMultiplier}`],
-      ['Super Echoes', String(s.superEchoes)],
-      ['Echo pulses', String(s.echoes)],
-      ['Time flying', fmtTime(s.playTime)],
-      ['Daily challenges', String(s.dailyCompleted)],
+    const rows: Array<[Key, string]> = [
+      ['stats.best', String(d.best)],
+      ['stats.runs', String(s.runs)],
+      ['stats.gates', String(s.gates)],
+      ['stats.crystals', String(s.crystals)],
+      ['stats.near', String(s.nearMisses)],
+      ['stats.perfects', String(s.perfects)],
+      ['stats.chain', String(s.bestChain)],
+      ['stats.mult', `x${s.bestMultiplier}`],
+      ['stats.super', String(s.superEchoes)],
+      ['stats.echoes', String(s.echoes)],
+      ['stats.time', fmtTime(s.playTime)],
+      ['stats.daily', String(s.dailyCompleted)],
     ];
-    this.el.statsList.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+    this.el.statsList.innerHTML = rows.map(([k, v]) => `<div><span>${t(k)}</span><b>${v}</b></div>`).join('');
     this.el.achList.innerHTML = ACHIEVEMENTS.map((a) => {
       const got = !!d.achievements[a.id];
-      return `<div class="ach ${got ? 'got' : ''}"><span class="ach-icon">${got ? ICONS.check : ICONS.lock}</span><span><b>${a.name}</b><small>${a.desc}</small></span><em>+${a.reward}</em></div>`;
+      const txt = achText(a.id);
+      return `<div class="ach ${got ? 'got' : ''}"><span class="ach-icon">${got ? ICONS.check : ICONS.lock}</span><span><b>${txt.name}</b><small>${txt.desc}</small></span><em>+${a.reward}</em></div>`;
     }).join('');
   }
 
@@ -566,25 +602,45 @@ export class UIManager {
 
   private renderSettings(): void {
     const s = this.progression.data.settings;
-    const q = (v: Settings['quality'], l: string) => `<button class="${s.quality === v ? 'active' : ''}" data-act="quality" data-value="${v}">${l}</button>`;
+    const q = (v: Settings['quality'], k: Key) => `<button class="${s.quality === v ? 'active' : ''}" data-act="quality" data-value="${v}">${t(k)}</button>`;
+    const l = (v: LangSetting, label: string) => `<button class="${s.language === v ? 'active' : ''}" data-act="language" data-value="${v}">${label}</button>`;
     this.el.settingsList.innerHTML = `
-      ${this.toggleRow('music', 'Music & ambience', s.music)}
-      ${this.toggleRow('sfx', 'Sound effects', s.sfx)}
-      ${this.toggleRow('vibration', 'Vibration', s.vibration)}
-      ${this.toggleRow('reducedEffects', 'Reduce intense effects', s.reducedEffects)}
-      ${this.toggleRow('showFps', 'Show FPS', s.showFps)}
-      <div class="segmented"><span>Graphics</span><div>${q('auto', 'Auto')}${q('low', 'Low')}${q('medium', 'Med')}${q('high', 'High')}</div></div>`;
+      ${this.toggleRow('music', t('settings.music'), s.music)}
+      ${this.toggleRow('sfx', t('settings.sfx'), s.sfx)}
+      ${this.toggleRow('vibration', t('settings.vibration'), s.vibration)}
+      ${this.toggleRow('reducedEffects', t('settings.reduced'), s.reducedEffects)}
+      ${this.toggleRow('showFps', t('settings.fps'), s.showFps)}
+      <div class="segmented"><span>${t('settings.graphics')}</span><div>${q('auto', 'settings.auto')}${q('low', 'settings.low')}${q('medium', 'settings.med')}${q('high', 'settings.high')}</div></div>
+      <div class="segmented"><span>${t('settings.language')}</span><div>${l('auto', t('settings.auto'))}${l('pt', 'PT')}${l('en', 'EN')}</div></div>`;
     const removed = this.progression.data.ads.removed;
     (this.el.removeAdsBtn as HTMLButtonElement).disabled = removed;
-    this.el.removeAdsBtn.querySelector('span')!.textContent = removed ? 'Ads removed' : 'Remove ads (mock purchase)';
+    this.el.removeAdsBtn.querySelector('span')!.textContent = removed ? t('settings.adsRemoved') : t('settings.removeAds');
   }
 
   private renderPauseToggles(): void {
     const s = this.progression.data.settings;
-    this.el.pauseToggles.innerHTML = this.toggleRow('music', 'Music', s.music) + this.toggleRow('sfx', 'Sounds', s.sfx);
+    this.el.pauseToggles.innerHTML = this.toggleRow('music', t('pause.music'), s.music) + this.toggleRow('sfx', t('pause.sounds'), s.sfx);
   }
 
   refreshSettings(): void {
     this.renderSettings();
+  }
+
+  /** Rebuilds the UI in a new language while keeping the visible screens. */
+  relocalize(): void {
+    const settingsOpen = this.screens.get('settings')?.classList.contains('visible');
+    const sheet = this.sheetOpen;
+    this.build();
+    if (settingsOpen) this.renderSettings();
+    if (sheet) this.root.classList.add('sheet-open');
+    if (this.screens.get('menu')?.classList.contains('visible')) {
+      const d = this.progression.data;
+      this.el.best.textContent = String(d.best);
+      this.el.crystals.textContent = String(d.crystals);
+      const ch = this.progression.daily;
+      this.el.dailyDesc.textContent = ch.description;
+      const st = this.progression.dailyState();
+      this.el.dailyState.innerHTML = st.completed ? `${ICONS.check}` : `+${ch.reward}${ICONS.crystal}`;
+    }
   }
 }

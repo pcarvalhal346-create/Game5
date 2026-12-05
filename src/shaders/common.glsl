@@ -81,7 +81,7 @@ vec4 echoLight(vec3 wp, float depthDelay, float behindK) {
     float x = (d - e.z) / w;
     float front = exp(-x * x);
     // Area already swept by the wave keeps glowing and fades with "time since hit".
-    float behind = d < e.z ? exp(-(e.z - d) * 0.42) : 0.0;
+    float behind = d < e.z ? exp(-(e.z - d) * 0.5) : 0.0;
     float a = (front * 1.5 + behind * behindK) * e.w;
     col += uEchoB[i].rgb * a;
     reveal += a;

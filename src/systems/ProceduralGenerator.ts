@@ -60,6 +60,8 @@ export class ProceduralGenerator {
   readonly rng = new Rng(1);
   readonly profile = new CaveProfile();
   startBiome = 0;
+  /** First-run assistance: wider corridors for the first gates. */
+  assist = false;
   gateIndex = 0;
   nextX = 0;
   lastGapY = 0;
@@ -71,7 +73,8 @@ export class ProceduralGenerator {
   private diff: Difficulty = { speed: 0, gap: 0, spacing: 0 };
   private weights: number[] = new Array(TYPE_RULES.length).fill(0);
 
-  reset(seed: number, startX: number, startBiome = 0): void {
+  reset(seed: number, startX: number, startBiome = 0, assist = false): void {
+    this.assist = assist;
     this.rng.reseed(seed);
     this.profile.seed = (seed % 997) + 3;
     this.startBiome = startBiome;
@@ -118,6 +121,7 @@ export class ProceduralGenerator {
     difficultyAt(this.gateIndex, this.diff);
     const speed = difficultyAt(this.gateIndex + 1).speed;
     let gap = this.diff.gap * rng.range(0.97, 1.08);
+    if (this.assist && this.gateIndex < 12) gap += 0.45 * (1 - this.gateIndex / 12);
     let halfWidth = 0.9;
     let moveAmp = 0;
     if (type === 'passage') {
@@ -178,6 +182,7 @@ export class ProceduralGenerator {
     o.centerChecked = false;
     o.perfect = false;
     o.minClearance = Infinity;
+    o.webbed = false;
     o.crystal.active = false;
     o.powerup.active = false;
 
@@ -480,6 +485,7 @@ export class ProceduralGenerator {
     const c = addCollider(o);
     c.type = ColliderType.Polygon;
     c.moving = false;
+    c.soft = true;
     c.piece = o.pieceCount - 1;
     c.n = 3;
     c.pts[0] = x - halfW * 0.8;

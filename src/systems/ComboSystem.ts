@@ -31,6 +31,13 @@ export class ComboSystem {
     this.bestMultiplier = 1;
   }
 
+  /** Breaks the echo chain and the perfect streak (e.g. caught in a web). */
+  breakChain(): void {
+    this.chain = 0;
+    this.perfectStreak = 0;
+    this.multiplier = Math.max(1, this.multiplier - 1);
+  }
+
   registerGate(perfect: boolean, nearMiss: boolean): GateOutcome {
     const o = this.out;
     const prevMult = this.multiplier;

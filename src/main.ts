@@ -1,5 +1,7 @@
 import './styles/main.css';
 import { GameEngine } from './core/GameEngine';
+import { setLang, t } from './i18n/i18n';
+import { restoreNativeSave } from './platform/Native';
 
 function webglAvailable(): boolean {
   try {
@@ -16,10 +18,12 @@ function fatal(message: string): void {
   el.innerHTML = `<div><h2>ECHO BAT</h2><p>${message}</p></div>`;
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
+  setLang('auto');
+  await restoreNativeSave();
   const app = document.getElementById('app')!;
   if (!webglAvailable()) {
-    fatal('Your device or browser does not support WebGL, which ECHO BAT needs to run.');
+    fatal(t('fatal.webgl'));
     return;
   }
   try {
@@ -28,7 +32,7 @@ function boot(): void {
     (window as unknown as { echoBat: GameEngine }).echoBat = engine;
   } catch (err) {
     console.error(err);
-    fatal('Something went wrong while starting the game. Please reload.');
+    fatal(t('fatal.crash'));
     return;
   }
   requestAnimationFrame(() => document.getElementById('boot')?.classList.add('hidden'));
@@ -50,4 +54,4 @@ function boot(): void {
   }
 }
 
-boot();
+void boot();

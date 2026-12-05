@@ -67,6 +67,8 @@ export interface Obstacle {
   /** Whether the bat crossed the gate centre line close to the corridor centre. */
   perfect: boolean;
   minClearance: number;
+  /** A web of this obstacle already caught the bat. */
+  webbed: boolean;
   active: boolean;
 }
 
@@ -98,6 +100,7 @@ export function createObstacle(id: number): Obstacle {
     centerChecked: false,
     perfect: false,
     minClearance: Infinity,
+    webbed: false,
     active: false,
   };
 }
@@ -116,7 +119,10 @@ export function addPiece(o: Obstacle): Piece {
 
 export function addCollider(o: Obstacle): Collider {
   if (o.colliderCount >= o.colliders.length) o.colliders.push(createCollider());
-  return o.colliders[o.colliderCount++];
+  const c = o.colliders[o.colliderCount++];
+  c.moving = false;
+  c.soft = false;
+  return c;
 }
 
 /** Current vertical offset of moving parts at time t. */

@@ -21,7 +21,7 @@ void main() {
   float batAtt = 1.0 / (1.0 + db * db * 0.55);
   float batDiff = max(dot(N, toBat / max(db, 1e-3)), 0.0) * 0.75 + 0.25;
   vec3 batLight = uBatLight * batAtt * batDiff;
-  float ambient = 0.05 + uGlobalReveal * 0.55;
+  float ambient = 0.032 + uGlobalReveal * 0.55;
   // Soft "key" from above so shapes always read a little.
   float key = max(N.y, 0.0) * 0.06 + max(N.z, 0.0) * 0.04;
 

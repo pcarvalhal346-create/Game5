@@ -46,6 +46,17 @@ const PARTICLE_STYLES: Record<ParticleStyle, { drift: [number, number]; swirl: n
  */
 export class EnvironmentManager {
   readonly group = new THREE.Group();
+  /**
+   * Far scenery (sky + parallax layers, lake, distant fog) lives in its own
+   * scene, rendered at reduced resolution into `backgroundTarget` and used as
+   * the main scene background. Those layers cover the whole screen, so this
+   * divides their fragment cost by ~4 with no visible loss (they are soft).
+   */
+  readonly bgScene = new THREE.Scene();
+  private target: THREE.WebGLRenderTarget | null = null;
+  private bgScale = 0.5;
+  private bgWidth = 1;
+  private bgHeight = 1;
   private chunks: WallChunk[] = [];
   private bgLayers: THREE.Mesh[] = [];
   private fogLayers: THREE.Mesh[] = [];
@@ -110,7 +121,7 @@ export class EnvironmentManager {
       m.renderOrder = -10 + d.layer;
       m.frustumCulled = false;
       this.bgLayers.push(m);
-      this.group.add(m);
+      this.bgScene.add(m);
     }
 
     // Underground lake.
@@ -119,7 +130,7 @@ export class EnvironmentManager {
     this.water = new THREE.Mesh(wg, lib.water());
     this.water.frustumCulled = false;
     this.water.renderOrder = -5;
-    this.group.add(this.water);
+    this.bgScene.add(this.water);
 
     // Fog sheets.
     for (const [z, seed, density] of [
@@ -132,7 +143,8 @@ export class EnvironmentManager {
       m.renderOrder = 3;
       m.frustumCulled = false;
       this.fogLayers.push(m);
-      this.group.add(m);
+      // Distant sheets go to the low-res background, the near one stays sharp.
+      (z < 0 ? this.bgScene : this.group).add(m);
     }
 
     // Echo wave overlay.
@@ -256,6 +268,43 @@ export class EnvironmentManager {
       this.tmpS.set(rng.range(0.4, 0.9), len, rng.range(0.4, 0.9));
       this.decoSpikes.set(slot, this.tmpM.compose(this.tmpP, this.tmpQ, this.tmpS));
     }
+  }
+
+  /** Size of the low-resolution background target (in drawing-buffer pixels). */
+  setSize(width: number, height: number, scale: number): void {
+    this.bgScale = scale;
+    this.bgWidth = Math.max(16, Math.round(width * scale));
+    this.bgHeight = Math.max(16, Math.round(height * scale));
+    this.target?.setSize(this.bgWidth, this.bgHeight);
+  }
+
+  /** Renders far scenery into its target. Returns the texture to use as scene background. */
+  renderBackground(renderer: THREE.WebGLRenderer, camera: THREE.Camera): THREE.Texture {
+    if (!this.target) {
+      const ext = renderer.extensions;
+      const hdr = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+      this.target = new THREE.WebGLRenderTarget(this.bgWidth, this.bgHeight, {
+        type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        depthBuffer: true,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
+    }
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.render(this.bgScene, camera);
+    renderer.setRenderTarget(prev);
+    return this.target.texture;
+  }
+
+  /** Drops GPU targets (context restore / quality change); recreated lazily. */
+  resetTargets(): void {
+    this.target?.dispose();
+    this.target = null;
+  }
+
+  get backgroundScale(): number {
+    return this.bgScale;
   }
 
   setQuality(level: number): void {
@@ -412,6 +461,7 @@ export class EnvironmentManager {
     this.dustMat.dispose();
     this.decoCrystals.dispose();
     this.decoSpikes.dispose();
+    this.target?.dispose();
     void this.lib;
   }
 }

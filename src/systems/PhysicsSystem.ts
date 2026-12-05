@@ -26,6 +26,8 @@ export interface HitResult {
   y: number;
   /** 0 = obstacle, 1 = ceiling, 2 = floor. */
   surface: number;
+  /** Obstacle whose soft collider (web) the bat is touching, if any. */
+  soft: Obstacle | null;
 }
 
 /**
@@ -33,7 +35,7 @@ export interface HitResult {
  * Uses semi-implicit Euler which is stable and cheap at 120 Hz.
  */
 export class PhysicsSystem {
-  readonly result: HitResult = { hit: false, x: 0, y: 0, surface: 0 };
+  readonly result: HitResult = { hit: false, x: 0, y: 0, surface: 0, soft: null };
 
   integrate(b: BatBody, dt: number, speed: number): void {
     b.prevX = b.x;
@@ -56,6 +58,7 @@ export class PhysicsSystem {
   collide(b: BatBody, obstacles: readonly Obstacle[], count: number, profile: CaveProfile): HitResult {
     const r = this.result;
     r.hit = false;
+    r.soft = null;
     const ceil = profile.ceil(b.x);
     const floor = profile.floor(b.x);
     if (b.y + b.radius > ceil) {
@@ -79,7 +82,12 @@ export class PhysicsSystem {
       if (Math.abs(b.x - o.x) > o.halfWidth + 1.6) continue;
       let minD = Infinity;
       for (let c = 0; c < o.colliderCount; c++) {
-        const d = colliderDistance(o.colliders[c], b.x, b.y, o.moveOffset);
+        const col = o.colliders[c];
+        const d = colliderDistance(col, b.x, b.y, o.moveOffset);
+        if (col.soft) {
+          if (d < b.radius) r.soft = o;
+          continue;
+        }
         if (d < minD) minD = d;
       }
       const clearance = minD - b.radius;

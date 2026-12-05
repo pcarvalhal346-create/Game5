@@ -1,5 +1,17 @@
 import type { BiomeDef } from '../biomes/biomes';
 
+/** Semitone sets per biome: the generative music picks its notes from these. */
+const SCALES: Record<string, number[]> = {
+  hollow: [0, 3, 5, 7, 10], // minor pentatonic
+  crystal: [0, 2, 4, 7, 9, 11], // bright lydian-ish
+  fungal: [0, 2, 3, 7, 8], // hirajoshi-like
+  frozen: [0, 2, 7, 9, 14], // open fifths
+  infernal: [0, 1, 5, 7, 8], // phrygian colour
+  ruins: [0, 2, 3, 5, 7, 10], // dorian
+  void: [0, 6, 7, 11, 13], // unsettled tritones
+};
+const BEAT = 0.42; // seconds per step (slow, breathing tempo)
+
 /**
  * 100% procedural audio built on the Web Audio API: no sample files.
  * Routing: sources -> (sfx | music) bus -> master -> compressor -> output,
@@ -21,6 +33,13 @@ export class AudioManager {
   sfxEnabled = true;
   musicEnabled = true;
   private lastFlap = 0;
+  // Generative music
+  private scale: number[] = SCALES.hollow;
+  private nextNote = 0;
+  private step = 0;
+  private intensity = 0;
+  private targetIntensity = 0;
+  private phrase: number[] = [];
 
   get ready(): boolean {
     return !!this.ctx && this.ctx.state === 'running';
@@ -132,6 +151,8 @@ export class AudioManager {
   /** Crossfades the ambience to a biome's tonal colour. */
   setBiome(b: BiomeDef): void {
     this.biome = b.audio;
+    this.scale = SCALES[b.id] ?? SCALES.hollow;
+    this.phrase = [];
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const ratios = [1, 1.5, 2.0, 3.0];
@@ -150,6 +171,124 @@ export class AudioManager {
       this.dripTimer = 1.5 + Math.random() * 4;
       this.drip();
     }
+    this.intensity += (this.targetIntensity - this.intensity) * Math.min(1, dt * 0.8);
+    this.scheduleMusic();
+  }
+
+  /** 0 = menu calm, ~0.5 = normal run, 1 = high multiplier / super echo. */
+  setIntensity(v: number): void {
+    this.targetIntensity = Math.max(0, Math.min(1, v));
+  }
+
+  /**
+   * Generative score: a look-ahead scheduler places soft bell notes from the
+   * biome scale on a slow grid. Phrases are short random walks that repeat
+   * with variation, so the music feels composed without any sample files.
+   */
+  private scheduleMusic(): void {
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    if (this.nextNote < now) this.nextNote = now + 0.05;
+    while (this.nextNote < now + 0.25) {
+      const t = this.nextNote;
+      const i = this.intensity;
+      if (this.phrase.length === 0 || this.step % 16 === 0) this.newPhrase();
+      const deg = this.phrase[this.step % this.phrase.length];
+      const density = 0.28 + i * 0.5;
+      const accent = this.step % 4 === 0;
+      if (deg >= 0 && (accent || Math.random() < density)) {
+        this.bell(this.noteFreq(deg, 3), t, accent ? 0.05 : 0.032);
+        if (i > 0.55 && accent && Math.random() < 0.5) this.bell(this.noteFreq(deg + 2, 3), t + BEAT * 0.5, 0.02);
+      }
+      // Soft heartbeat pulse once the run heats up.
+      if (i > 0.35 && this.step % 4 === 0) this.thump(t, 0.07 * Math.min(1, (i - 0.35) * 2.5));
+      if (i > 0.7 && this.step % 4 === 2) this.thump(t, 0.035);
+      // Low pad change every bar.
+      if (this.step % 16 === 0) this.pad(t, this.noteFreq(this.phrase[0] < 0 ? 0 : this.phrase[0], 1));
+      this.step++;
+      this.nextNote += BEAT * (1 - i * 0.18);
+    }
+  }
+
+  private newPhrase(): void {
+    const n = this.scale.length;
+    let d = Math.floor(Math.random() * n);
+    const out: number[] = [];
+    for (let k = 0; k < 8; k++) {
+      out.push(Math.random() < 0.22 ? -1 : d);
+      d = Math.max(0, Math.min(n * 2 - 1, d + Math.round((Math.random() - 0.5) * 3)));
+    }
+    this.phrase = out;
+  }
+
+  private noteFreq(degree: number, octave: number): number {
+    const n = this.scale.length;
+    const semis = this.scale[degree % n] + 12 * Math.floor(degree / n);
+    return this.biome.root * Math.pow(2, octave + semis / 12);
+  }
+
+  private bell(f: number, t: number, peak: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = f * 2.76; // inharmonic partial: glassy bell
+    const g = ctx.createGain();
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+    this.env(g, t, peak, 0.01, 1.6);
+    o.connect(g);
+    o2.connect(g2);
+    g2.connect(g);
+    g.connect(this.music);
+    const s = ctx.createGain();
+    s.gain.value = 1.3;
+    g.connect(s);
+    s.connect(this.reverbSend);
+    o.start(t);
+    o2.start(t);
+    o.stop(t + 1.7);
+    o2.stop(t + 1.7);
+  }
+
+  private thump(t: number, peak: number): void {
+    if (peak <= 0.001) return;
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(this.biome.root * 1.5, t);
+    o.frequency.exponentialRampToValueAtTime(this.biome.root * 0.75, t + 0.25);
+    const g = ctx.createGain();
+    this.env(g, t, peak, 0.008, 0.3);
+    o.connect(g);
+    g.connect(this.music);
+    o.start(t);
+    o.stop(t + 0.35);
+  }
+
+  private pad(t: number, f: number): void {
+    const ctx = this.ctx!;
+    const dur = BEAT * 16;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.018 + this.intensity * 0.01, t + dur * 0.35);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'lowpass';
+    f1.frequency.value = 700;
+    for (const r of [1, 1.5, 2.005]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f * r;
+      o.connect(f1);
+      o.start(t);
+      o.stop(t + dur + 0.1);
+    }
+    f1.connect(g);
+    g.connect(this.music);
+    g.connect(this.reverbSend);
   }
 
   // --- Building blocks -------------------------------------------------------------------
@@ -224,11 +363,20 @@ export class AudioManager {
   }
 
   /** The echolocation chirp: a fast downward sweep with a long cave tail. */
-  echo(pitch = 1): void {
+  echo(pitch = 1, power = 1): void {
     if (!this.can()) return;
-    const p = pitch * (0.97 + Math.random() * 0.06);
-    this.tone('sine', 3400 * p, 1700 * p, 0.09, 0.16, 1.1);
-    this.tone('triangle', 1700 * p, 1250 * p, 0.14, 0.05, 1.2, 0.012);
+    const p = pitch * (0.97 + Math.random() * 0.06) * (0.9 + power * 0.1);
+    const v = 0.35 + power * 0.65;
+    this.tone('sine', 3400 * p, 1700 * p, 0.06 + power * 0.04, 0.16 * v, 0.4 + power * 0.8);
+    this.tone('triangle', 1700 * p, 1250 * p, 0.14, 0.05 * v, 1.2 * v, 0.012);
+    if (power > 0.92) this.tone('sine', 6800 * p, 3400 * p, 0.05, 0.03, 1.2, 0.02);
+  }
+
+  /** Silk snapping when the bat tears through a web. */
+  webTear(): void {
+    if (!this.can()) return;
+    this.noiseBurst('highpass', 5200, 1800, 0.9, 0.18, 0.22, 0.3);
+    this.tone('triangle', 520, 180, 0.22, 0.07, 0.3);
   }
 
   /** Subtle tick when a wave touches an obstacle. */

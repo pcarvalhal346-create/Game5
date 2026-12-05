@@ -40,6 +40,10 @@ export class EchoSystem {
   private waves: Wave[] = [];
   private cursor = 0;
   readonly color = new THREE.Color(0x36e0ff);
+  /** Echo energy (0..1). See ECHO.energyRegen / energyKeep. */
+  energy = 1;
+  /** Strength (0..1) of the last normal pulse, for audio / UI. */
+  lastPower = 1;
   /** Super Echo reveal (0..1) and its remaining time. */
   reveal = 0;
   superTime = 0;
@@ -98,11 +102,15 @@ export class EchoSystem {
       w.width = 0.8;
       w.color.copy(this.color).lerp(WHITE, 0.35);
     } else {
-      w.life = ECHO.lifetime;
-      w.maxR = ECHO.maxRadius;
-      w.strength = 1;
-      w.width = 0.55;
+      // Power depends on stored energy: patience is rewarded with a far-reaching echo.
+      const e = this.energy;
+      this.lastPower = e;
+      w.life = ECHO.lifetime * (0.6 + 0.4 * e);
+      w.maxR = ECHO.maxRadius * (0.35 + 0.65 * e);
+      w.strength = 0.3 + 0.75 * e;
+      w.width = 0.45 + 0.15 * e;
       w.color.copy(this.color);
+      this.energy *= ECHO.energyKeep;
     }
     // Clear the contact bit of this slot on every live piece.
     if (obstacles) {
@@ -115,6 +123,11 @@ export class EchoSystem {
     return slot;
   }
 
+  /** Restores full energy (menu, new run). */
+  refill(): void {
+    this.energy = 1;
+  }
+
   startSuper(): void {
     this.superTime = ECHO.superDuration;
     this.autoPulse = 0;
@@ -122,6 +135,7 @@ export class EchoSystem {
 
   clear(): void {
     for (const w of this.waves) w.active = false;
+    this.energy = 1;
     this.superTime = 0;
     this.reveal = 0;
   }
@@ -136,6 +150,8 @@ export class EchoSystem {
         this.emit(batX, batY, 'combo', obstacles);
       }
     }
+    this.energy += (1 - this.energy) * (1 - Math.exp(-ECHO.energyRegen * dt));
+    if (this.superTime > 0) this.energy = 1;
     const targetReveal = this.superTime > 0 ? Math.min(1, this.superTime / 0.8) : 0;
     this.reveal += (targetReveal - this.reveal) * Math.min(1, dt * 3);
 
