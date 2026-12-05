@@ -2,6 +2,8 @@
  * Unified input: touch / mouse / keyboard. A "tap" anywhere on the game layer
  * that is not a UI control triggers the main action.
  */
+const UI_SELECTOR = 'button, a, input, select, label, [data-act], .ui-block, .sheet, .modal .panel';
+
 export class InputManager {
   onTap: (() => void) | null = null;
   onPause: (() => void) | null = null;
@@ -12,15 +14,24 @@ export class InputManager {
     surface.addEventListener('pointerdown', this.pointer, { passive: false });
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
-    // Prevent the browser from scrolling / zooming on double taps.
-    surface.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    // Prevent the browser from scrolling / zooming on double taps over the game
+    // itself. Never on UI controls: cancelling touchstart there would also
+    // cancel the click that the browser synthesises for buttons on touch screens.
+    surface.addEventListener('touchstart', this.touchstart, { passive: false });
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  private isUi(target: EventTarget | null): boolean {
+    return !!(target as HTMLElement | null)?.closest?.(UI_SELECTOR);
+  }
+
+  private touchstart = (e: TouchEvent): void => {
+    if (!this.isUi(e.target)) e.preventDefault();
+  };
+
   private pointer = (e: PointerEvent): void => {
     if (!this.enabled) return;
-    const target = e.target as HTMLElement;
-    if (target.closest('button, a, input, select, .ui-block')) return;
+    if (this.isUi(e.target)) return;
     if (e.button !== undefined && e.button > 0) return;
     e.preventDefault();
     this.onTap?.();
@@ -46,6 +57,7 @@ export class InputManager {
 
   dispose(): void {
     this.surface.removeEventListener('pointerdown', this.pointer);
+    this.surface.removeEventListener('touchstart', this.touchstart);
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
   }

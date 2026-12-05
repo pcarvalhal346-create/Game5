@@ -54,7 +54,8 @@ const check = (cond, msg) => {
 async function run() {
   await waitForServer();
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // Touch-enabled mobile context: buttons must react to real taps, not only mouse clicks.
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
@@ -90,8 +91,9 @@ async function run() {
   await page.click('[data-screen="customize"] [data-act="close"]');
 
   // Play: first run shows the tutorial and assist gaps.
-  await page.click('[data-act="play"]');
-  check((await state()) === 'READY', 'PLAY → READY');
+  await page.tap('[data-act="play"]');
+  await page.waitForTimeout(100);
+  check((await state()) === 'READY', 'tapping PLAY on a touch screen → READY');
   await page.waitForTimeout(300);
   check(await page.evaluate(() => document.querySelector('.hint')?.classList.contains('show')), 'first-run tutorial hint is visible');
   await shot('03-ready-tutorial');
@@ -117,10 +119,10 @@ async function run() {
 
   // Pause / resume.
   if ((await state()) === 'PLAYING') {
-    await page.click('[data-act="pause"]');
-    check((await state()) === 'PAUSED', 'pause');
+    await page.tap('[data-act="pause"]');
+    check((await state()) === 'PAUSED', 'pause (tap)');
     await shot('05-pause');
-    await page.click('[data-act="resume"]');
+    await page.tap('[data-screen="pause"] [data-act="resume"]');
     check((await state()) === 'PLAYING', 'resume');
   }
 
@@ -133,7 +135,7 @@ async function run() {
   await page.waitForTimeout(1600);
   await shot('06-gameover');
   check(await page.isVisible('[data-screen="gameover"]'), 'game over panel shown');
-  await page.click('[data-screen="gameover"] [data-act="home"]');
+  await page.tap('[data-screen="gameover"] [data-act="home"]');
   await page.waitForTimeout(400);
   check((await state()) === 'MENU', 'home → MENU');
   const runs = await page.evaluate(() => window.echoBat.progression.data.stats.runs);
