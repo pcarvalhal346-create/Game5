@@ -1,7 +1,0 @@
-node_modules
-dist
-ios
-*.log
-.DS_Store
-.vite
-coverage
