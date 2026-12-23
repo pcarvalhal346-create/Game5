@@ -1,0 +1,2 @@
+{ "name": "Atlantic Rush '96", "short_name": "Atlantic Rush", "lang": "pt", "start_url": "./", "display": "fullscreen", "orientation": "landscape", "background_color": "#0d2147", "theme_color": "#0d2147",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

@@ -1,0 +1,69 @@
+import { TUNING } from '../config/tuning';
+import { clamp, damp, mod, wrapAngle } from '../core/math';
+import type { TrackPath } from '../track/TrackPath';
+import type { Vehicle } from '../vehicle/Vehicle';
+import type { RacingLine } from './RacingLine';
+
+const A = TUNING.ai;
+const V = TUNING.vehicle;
+
+/** Drives a normal Vehicle through its controls: pure pursuit on the racing line. */
+export class AIDriver {
+  private pass = 0; // lateral shift used to overtake
+  private stuck = 0;
+  private readonly target = { x: 0, y: 0, z: 0 };
+  /** Set when the car has been stopped too long; the race manager repositions it. */
+  needsReset = false;
+
+  constructor(readonly car: Vehicle, private path: TrackPath, private line: RacingLine, public skill: number) {}
+
+  reset() { this.pass = 0; this.stuck = 0; this.needsReset = false; }
+
+  /** @param pace speed multiplier from the race manager (light rubber-banding) */
+  update(dt: number, cars: readonly Vehicle[], pace: number) {
+    const { car, path } = this;
+    const L = path.length;
+    const idx = car.hit.index;
+    const v = Math.max(0, car.forward);
+
+    // Overtaking: shift to the freer side of a slower car just ahead.
+    let want = 0, slow = Infinity;
+    const lineLat = this.line.offset[idx];
+    for (const o of cars) {
+      if (o === car) continue;
+      const gap = mod(o.hit.s - car.hit.s + L / 2, L) - L / 2;
+      if (gap < -4.5 || gap > A.passDistance) continue;
+      if (Math.abs(o.hit.lat - car.hit.lat) > 4.5 && gap > 5) continue;
+      if (gap > 5 && o.forward > v + 1.5) continue;
+      const room = TUNING.track.halfWidth - 1.8;
+      const side = Math.abs(car.hit.lat - o.hit.lat) > 0.6 ? Math.sign(car.hit.lat - o.hit.lat) : o.hit.lat > 0 ? -1 : 1;
+      let lat = o.hit.lat + side * A.passOffset;
+      if (Math.abs(lat) > room) lat = o.hit.lat - side * A.passOffset;
+      want = clamp(lat, -room, room) - lineLat;
+      if (gap > 4 && gap < 9 && Math.abs(car.hit.lat - o.hit.lat) < 1.9) slow = o.forward + 1;
+    }
+    this.pass = damp(this.pass, want, want ? 2.6 : 1.1, dt);
+
+    const look = A.lookBase + v * A.lookSpeed;
+    const li = (idx + Math.round(look / path.ds)) % path.n;
+    const room = TUNING.track.halfWidth - 1.4;
+    path.pointAt(li * path.ds, clamp(this.line.offset[li] + this.pass, -room, room), this.target);
+    const dx = this.target.x - car.x, dz = this.target.z - car.z;
+    const angle = wrapAngle(Math.atan2(dx, -dz) - car.heading);
+    const yaw = (2 * Math.max(v, 4) * Math.sin(angle)) / Math.max(4, Math.hypot(dx, dz));
+    const maxYaw = Math.min(Math.max(v, 4) / V.minTurnRadius, (V.latGrip * 0.96) / Math.max(v, 1));
+    const c = car.controls;
+    c.steer = clamp(yaw / maxYaw, -1, 1);
+    c.handbrake = false;
+
+    const ahead = (idx + Math.round((v * 0.18) / path.ds)) % path.n;
+    const goal = Math.min(this.line.speed[ahead] * this.skill * pace, slow);
+    const diff = goal - v;
+    c.throttle = diff > 0 ? clamp(diff * 0.6 + 0.25, 0, 1) : 0;
+    c.brake = diff < -1.2 ? clamp(-diff * 0.22, 0, 1) : 0;
+    if (v < 1) c.brake = 0;
+
+    this.stuck = v < 2 ? this.stuck + dt : 0;
+    if (this.stuck > 2.5 || Math.abs(wrapAngle(car.heading - car.hit.heading)) > 2) { this.needsReset = true; this.stuck = 0; }
+  }
+}

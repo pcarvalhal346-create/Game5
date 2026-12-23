@@ -1,0 +1,136 @@
+// End-to-end check against the production build: node scripts/smoke.mjs [desktop|race|iphone]
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+
+const only = process.argv[2], port = 4500 + Math.floor(Math.random() * 400), url = `http://localhost:${port}/?test`;
+mkdirSync('screenshots', { recursive: true });
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(port), '--strictPort']);
+server.stderr.on('data', (d) => process.stderr.write(d));
+let up = false;
+for (let i = 0; i < 100 && !up; i++) up = await fetch(url).then((r) => r.ok, () => new Promise((r) => setTimeout(() => r(false), 100)));
+if (!up) { console.log('FAIL preview server did not start'); process.exit(1); }
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'] });
+let failed = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
+
+async function open(options) {
+  const ctx = await browser.newContext(options), page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !m.text().includes('GPU stall'))) errors.push(m.text().slice(0, 200)); });
+  await page.goto(url);
+  await page.waitForFunction(() => window.game?.menus.screen === 'main');
+  return { ctx, page, errors };
+}
+const state = (page) => page.evaluate(() => { const g = window.game, c = g.race.player.car; return { phase: g.race.phase, screen: g.menus.screen, paused: g.paused, kmh: c.kmh, heading: c.heading, slip: c.slip, x: c.x, z: c.z, audio: g.audio.state, mode: g.rig.mode }; });
+/** Software GL is slow, so skip simulated time instead of waiting for it. */
+const skip = (page, seconds) => page.evaluate((s) => { const g = window.game; for (let i = 0; i < s * 120; i++) g.race.step(1 / 120); }, seconds);
+
+async function desktop() {
+  const { ctx, page, errors } = await open({ viewport: { width: 960, height: 540 } });
+  check('no audio before a gesture', (await state(page)).audio === 'none');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  let s = await state(page);
+  check('Enter starts the countdown', s.phase === 'countdown', s.phase);
+  check('audio runs after the gesture', s.audio === 'running', s.audio);
+  await page.keyboard.down('KeyW');
+  await skip(page, 3.2);
+  await page.waitForTimeout(400);
+  await skip(page, 5);
+  s = await state(page);
+  check('W accelerates', s.phase === 'racing' && s.kmh > 100, `${s.kmh.toFixed(0)} km/h`);
+  await page.keyboard.down('ArrowRight'); await page.waitForTimeout(300); await skip(page, 0.3);
+  const t = await state(page);
+  check('right arrow turns right', t.heading > s.heading + 0.02, (t.heading - s.heading).toFixed(2));
+  await page.keyboard.down('Space'); await page.waitForTimeout(300); await skip(page, 0.4);
+  s = await state(page);
+  check('Space slides the car', Math.abs(s.slip) > 0.15, s.slip.toFixed(2));
+  await page.screenshot({ path: 'screenshots/drift.png' });
+  for (const k of ['Space', 'ArrowRight', 'KeyW']) await page.keyboard.up(k);
+  await page.keyboard.press('KeyC');
+  check('C selects the hood camera', (await state(page)).mode === 'hood');
+  await page.waitForTimeout(300); await page.screenshot({ path: 'screenshots/hood.png' });
+  await page.keyboard.press('KeyR');
+  check('R repositions the car', (await state(page)).kmh < 60);
+  await page.keyboard.press('Escape');
+  s = await state(page);
+  await page.waitForTimeout(400);
+  const p = await state(page);
+  check('Esc pauses', p.paused && p.screen === 'pause' && p.x === s.x && p.z === s.z);
+  await page.screenshot({ path: 'screenshots/pause.png' });
+  await page.keyboard.press('Escape');
+  check('Esc resumes', !(await state(page)).paused);
+  // Repeated restarts must not leak GPU objects or DOM nodes.
+  const count = () => page.evaluate(() => { const m = window.game.renderer.info.memory; return [m.geometries, m.textures, document.querySelectorAll('*').length].join('/'); });
+  await page.evaluate(() => window.game.start()); await page.waitForTimeout(300);
+  const before = await count();
+  for (let i = 0; i < 6; i++) await page.evaluate(() => window.game.start());
+  await page.waitForTimeout(300);
+  check('restarts do not leak', before === (await count()), `${before} -> ${await count()}`);
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+async function race() {
+  const { ctx, page, errors } = await open({ viewport: { width: 640, height: 360 } });
+  await page.evaluate(() => { window.game.race.autopilot = true; window.game.start(); });
+  for (let i = 0; i < 30 && (await state(page)).phase !== 'finished'; i++) { await skip(page, 10); await page.waitForTimeout(30); }
+  await page.waitForFunction(() => window.game.menus.screen === 'result', null, { timeout: 60000 });
+  const r = await page.evaluate(() => { const p = window.game.race.player; return { lap: p.lap, time: p.finishTime, best: p.bestLap, saved: JSON.parse(localStorage.getItem('atlantic-rush-96')).best, place: p.place }; });
+  check('three laps finish with results', r.lap === 3 && r.time > 120, JSON.stringify(r));
+  check('best lap is saved', Math.abs(r.saved - r.best) < 1e-6);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'screenshots/result.png' });
+  // Main-thread cost of one frame (simulation, animation, draw submission).
+  const cost = await page.evaluate(() => {
+    const g = window.game, gl = g.renderer; g.race.autopilot = true; g.start(); gl.setAnimationLoop(null);
+    for (let i = 0; i < 900; i++) g.race.step(1 / 120);
+    const real = gl.render.bind(gl); let calls = 0, tris = 0;
+    gl.render = () => {};
+    let t = 1e6; const a = performance.now();
+    for (let i = 0; i < 600; i++) g.frame((t += 1000 / 60));
+    const ms = (performance.now() - a) / 600;
+    if (g.paused || g.race.time < 10) return { ms: Infinity };
+    gl.render = real; real(g.world.scene, g.rig.camera); calls = gl.info.render.calls; tris = gl.info.render.triangles;
+    return { ms, calls, tris };
+  });
+  check('frame logic fits well inside 16.7 ms', cost.ms < 4, `${cost.ms.toFixed(2)} ms, ${cost.calls} draw calls, ${cost.tris} triangles`);
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+async function iphone() {
+  const { ctx, page, errors } = await open({ ...devices['iPhone 13 landscape'], defaultBrowserType: undefined });
+  await page.screenshot({ path: 'screenshots/iphone-menu.png' });
+  await page.tap('button[data-a=start]');
+  await skip(page, 3.3);
+  const cdp = await ctx.newCDPSession(page);
+  const box = async (q) => { const b = await page.locator(q).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const gas = { ...(await box('#touch .gas')), id: 1 };
+  const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', [gas]);
+  await page.waitForTimeout(300); await skip(page, 4);
+  const a = await state(page);
+  check('GÁS accelerates', a.kmh > 80, `${a.kmh.toFixed(0)} km/h`);
+  const stick = { x: 130, y: 320, id: 2 };
+  await touch('touchStart', [gas, stick]); await touch('touchMove', [gas, { ...stick, x: 190 }]);
+  await page.waitForTimeout(300); await skip(page, 0.3);
+  const b = await state(page);
+  check('dragging right steers right', b.heading > a.heading + 0.02, (b.heading - a.heading).toFixed(2));
+  await page.screenshot({ path: 'screenshots/iphone-race.png' });
+  await touch('touchEnd', []);
+  await page.tap('.corner.pause');
+  check('pause button works', (await state(page)).paused);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.tap('button[data-a=resume]'); await page.waitForTimeout(500);
+  await page.screenshot({ path: 'screenshots/iphone-portrait.png' });
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+try { for (const [n, f] of Object.entries({ desktop, race, iphone })) if (!only || only === n) { console.log(`# ${n}`); await f(); } }
+catch (e) { console.log(e); failed++; }
+finally { await browser.close(); server.kill(); }
+process.exit(failed ? 1 : 0);
