@@ -1,9 +1,18 @@
 import { Color, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, PMREMGenerator, RepeatWrapping, ShaderChunk, ShaderMaterial, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
 
-/** Sunset over the ocean, just after rain. */
-export const SUN = new Vector3(-0.66, 0.27, -0.7).normalize();
-export const SUN_COLOR = new Color(1, 0.62, 0.33);
-export const HAZE = new Color(0.5, 0.43, 0.5);
+interface Theme { sun: Vector3; color: Color; power: number; haze: Color; density: number; shafts: number; bloom: number }
+const THEMES: Record<'dusk' | 'night', Theme> = {
+  /** Sunset over the ocean, just after rain. */
+  dusk: { sun: new Vector3(-0.66, 0.27, -0.7).normalize(), color: new Color(1, 0.62, 0.33), power: 7.5, haze: new Color(0.5, 0.43, 0.5), density: 0.0006, shafts: 1, bloom: 0.15 },
+  /** Rain over the city: the light comes from the streets, the clouds only give a cold wash. */
+  night: { sun: new Vector3(0.35, 0.82, -0.42).normalize(), color: new Color(0.5, 0.58, 1), power: 0.7, haze: new Color(0.1, 0.05, 0.12), density: 0.002, shafts: 0, bloom: 0.3 },
+};
+/** The current mood; `density` above 0.001 is how the haze shader recognises the city. */
+export const theme: Theme = { ...THEMES.dusk };
+export const setTheme = (city: boolean) => Object.assign(theme, THEMES[city ? 'night' : 'dusk']);
+
+/** City smog, pink on one side and teal on the other, shared by the sky and the haze. */
+const SMOG = 'vec3 smog(vec3 d){ float s=d.x*.5+d.z*.35+.5; vec3 c=mix(vec3(.018,.085,.135),vec3(.20,.045,.115),clamp(s,0.,1.)); c+=vec3(.12,.045,.01)*exp(-abs(d.z+.3)*4.); return c*(.22+.78*exp(-max(d.y,0.)*5.))*exp(min(d.y,0.)*3.); }';
 
 const SKY = /* glsl */ `
 varying vec2 vUv; uniform vec3 sun; uniform float disc;
@@ -33,9 +42,37 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`;
 
+const CITY_SKY = /* glsl */ `
+varying vec2 vUv; uniform vec3 sun; uniform float disc; ${SMOG}
+float h(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*37.); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p+3.1; a*=.5; } return s; }
+void main(){
+  float th=(vUv.y-.5)*3.14159265, ph=(vUv.x-.5)*6.2831853;
+  vec3 d=vec3(cos(th)*cos(ph),sin(th),cos(th)*sin(ph)), hz=smog(vec3(d.x,0.,d.z)), c=smog(d)+vec3(.006,.008,.024);
+  if(d.y>.01){ // clouds lit from below by the streets
+    vec2 p=d.xz/(d.y+.16)*1.1+vec2(7.,2.); float k=fbm(p*.9+fbm(p*.4)*.9), dens=smoothstep(.36,.72,k);
+    c=mix(c,smog(vec3(d.x,.12,d.z))*(1.2+2.2*k*k)+vec3(.012,.012,.03),dens*smoothstep(.02,.2,d.y)*.9);
+  }
+  for(int l=0;l<3;l++){ // skyline beyond the last towers
+    float f=float(l), w=90.+f*46., x=(ph/6.2831853+.5)*w+f*7.3, id=floor(x), q=fract(x), r=h(vec2(id,f+3.));
+    float top=(.05+.16*r*r+.05*n(vec2(ph*2.+f*9.,f)))*(1.2-f*.24); if(r>.82) top+=.05*step(abs(q-.5),.06);
+    if(d.y<top&&q>.04&&d.y>-.2){
+      vec3 b=mix(vec3(.008,.009,.018),hz,.72-f*.17);
+      vec2 g=vec2(q*(9.+floor(r*8.)),d.y*(190.+f*30.)), i=floor(g), u=fract(g);
+      float on=step(.8-.12*f,h(i+vec2(id*7.,f*31.)))*step(.2,u.x)*step(.3,u.y);
+      b+=mix(vec3(1.,.6,.25),vec3(.35,.75,1.),step(.5,h(vec2(id,9.))))*on*(.12+.16*f);
+      if(h(vec2(id,17.))>.86) b+=mix(vec3(1.,.05,.4),vec3(.05,.8,1.),step(.5,r))*.55*smoothstep(.12,.0,abs(q-.08));
+      c=b;
+    }
+  }
+  if(d.y<0.) c=mix(c,hz*.6,smoothstep(0.,-.12,d.y));
+  gl_FragColor=vec4(c+vec3(.25,.3,.5)*pow(max(dot(d,sun),0.),4.)*disc*.0,1.);
+}`;
+
 /** Renders the sky once on the GPU: a sharp background and a blurred reflection probe. */
-export function createSky(renderer: WebGLRenderer) {
-  const mat = new ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: SKY, uniforms: { sun: { value: SUN }, disc: { value: 60 } }, depthTest: false, toneMapped: false });
+export function createSky(renderer: WebGLRenderer, city = false) {
+  const mat = new ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: city ? CITY_SKY : SKY, uniforms: { sun: { value: theme.sun }, disc: { value: 60 } }, depthTest: false, toneMapped: false });
   const quad = new Mesh(new PlaneGeometry(2, 2), mat), cam = new OrthographicCamera();
   quad.frustumCulled = false;
   const bake = (w: number, disc: number) => {
@@ -46,22 +83,24 @@ export function createSky(renderer: WebGLRenderer) {
     return rt;
   };
   const background = bake(3072, 60), probe = bake(512, 5);
-  const pmrem = new PMREMGenerator(renderer), environment = pmrem.fromEquirectangular(probe.texture).texture;
+  const pmrem = new PMREMGenerator(renderer), environment = pmrem.fromEquirectangular(probe.texture);
   pmrem.dispose(); probe.dispose(); quad.geometry.dispose(); mat.dispose();
-  return { background: background.texture, environment };
+  return { background: background.texture, environment: environment.texture, dispose: () => { background.dispose(); environment.dispose(); } };
 }
 
 /** Aerial perspective: distance haze that glows toward the sun. Patches every fogged material. */
 export function installHaze() {
   // Keep sun glints within what bloom can handle.
   ShaderChunk.opaque_fragment = ShaderChunk.opaque_fragment.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'gl_FragColor = vec4( min( outgoingLight, vec3( 5. ) ), diffuseColor.a );');
-  const v = (x: number) => x.toFixed(4);
+  const v = (x: number) => x.toFixed(4), SUN = THEMES.dusk.sun;
   ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogDir;\n#endif';
   ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogDir=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif';
-  ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vFogDir;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear; uniform float fogFar;\n#endif\n#endif';
+  ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vFogDir;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear; uniform float fogFar;\n#endif\n' + SMOG + '\n#endif';
   ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  { float fd=length(vFogDir); float fk=1.-exp(-pow(fd*.00062,1.3));
+  { float fd=length(vFogDir);
+    if(fogDensity>.001) gl_FragColor.rgb=mix(gl_FragColor.rgb,smog(vFogDir/max(fd,.001)),1.-exp(-pow(fd*.0019,1.35)));
+    else { float fk=1.-exp(-pow(fd*.00062,1.3));
     float fs=pow(max(dot(vFogDir/max(fd,.001),vec3(${v(SUN.x)},${v(SUN.y)},${v(SUN.z)})),0.),3.);
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*.8+vec3(.85,.30,.05)*fs,fk); }
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*.8+vec3(.85,.30,.05)*fs,fk); } }
 #endif`;
 }

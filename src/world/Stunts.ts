@@ -1,6 +1,6 @@
 import { Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { GeoBuilder, type P3 } from '../core/GeoBuilder';
-import { rampHeight, RAMPS, type Bottle } from '../track/stunts';
+import { rampHeight, type Bottle } from '../track/stunts';
 import type { TrackPath } from '../track/TrackPath';
 
 const BLUE = new Color(0.25, 2.2, 5), PINK = new Color(4.6, 0.5, 2.6), Y = new Vector3(0, 1, 0);
@@ -13,7 +13,7 @@ export class Stunts {
   private readonly m = new Matrix4(); private readonly q = new Quaternion(); private readonly p = new Vector3(); private readonly one = new Vector3();
 
   constructor(path: TrackPath, bottles: readonly Bottle[]) {
-    const solid = new GeoBuilder(), at = (s: number, lat: number, lift: number): P3 => { const o = path.pointAt(s, lat, { x: 0, y: 0, z: 0 }); return [o.x, o.y + lift, o.z]; };
+    const RAMPS = path.def.ramps, solid = new GeoBuilder(), at = (s: number, lat: number, lift: number): P3 => { const o = path.pointAt(s, lat, { x: 0, y: 0, z: 0 }); return [o.x, o.y + lift, o.z]; };
     const paint: GeoBuilder[] = Array.from({ length: 5 * RAMPS.length }, () => new GeoBuilder().color(0xffffff));
     RAMPS.forEach((r, n) => {
       const N = 12, s0 = r.s, a = r.lat - r.half, b = r.lat + r.half, h = (k: number) => rampHeight(r, k / N);
@@ -48,6 +48,8 @@ export class Stunts {
     this.cores = new InstancedMesh(core.build(), new MeshBasicMaterial({ color: BLUE }), bottles.length);
     for (const i of [this.shells, this.cores]) { i.instanceMatrix.setUsage(DynamicDrawUsage); i.frustumCulled = false; this.group.add(i); }
   }
+
+  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { if (o instanceof Mesh) { o.geometry.dispose(); (o.material as MeshBasicMaterial).dispose(); } if (o instanceof InstancedMesh) o.dispose(); }); }
 
   update(time: number, bottles: readonly Bottle[]) {
     for (const a of this.arrows) a.m.color.copy(a.base).multiplyScalar(0.35 + 0.9 * Math.max(0, Math.sin(time * 9 - a.k * 1.1)));

@@ -1,27 +1,18 @@
-import {
-  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector2, Vector3, type Material,
-} from 'three';
+import { BufferGeometry, Color, DoubleSide, FrontSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector2, type Material } from 'three';
 import { TUNING } from '../config/tuning';
 import { GeoBuilder, type P3 } from '../core/GeoBuilder';
 import { mod, noise2 } from '../core/math';
 import { pbr, plain, roadMaterial } from '../render/materials';
 import type { TrackPath } from '../track/TrackPath';
+import { alongTrack, at, ribbon, type Profile, type RibbonOptions } from './kit';
 import { groundColor, type Terrain } from './Terrain';
 import * as T from './textures';
 
 const HW = TUNING.track.halfWidth;
-/** One vertex of a cross-section: lateral offset, height above the centre line, texture u, brightness. */
-type Profile = (i: number) => ReadonlyArray<readonly [number, number, number]>;
-
-interface RibbonOptions {
-  tile: number; // metres per texture repeat along the road
-  only?: (i: number) => boolean; // which segments exist
-  tint?: (i: number, x: number, y: number, z: number, out: Color) => void;
-}
-
 /** Everything attached to the road: surface, verges, barriers, tunnels, bridge, signs. */
 export class TrackMesh {
   readonly group = new Group();
+
   constructor(private path: TrackPath, private terrain: Terrain, land: Material) {
     const p = path;
     const inTunnel = (i: number) => p.tunnel[i] === 1, onBridge = (i: number) => p.bridge[i] === 1;
@@ -37,7 +28,7 @@ export class TrackMesh {
     const y = (i: number, lat: number, up = 0): readonly [number, number] => [lat, p.crossHeight(i, lat) + up];
     this.add(this.ribbon((i) => [[...y(i, -HW), 0], [...y(i, -HW / 2), 0.25], [...y(i, 0), 0.5], [...y(i, HW / 2), 0.75], [...y(i, HW), 1]], { tile: 16, tint: shade }), roadMaterial(T.asphaltSurface(), { normalScale: new Vector2(0.11, 0.11) }));
 
-    const isGravel = (w: number) => w > HW + TUNING.track.verge + 3;
+    const isGravel = (w: number) => w > HW + path.def.verge + 3;
     const paved = (i: number) => inTunnel(i) || onBridge(i);
     const verge = (side: number, test: (i: number) => boolean, tint: RibbonOptions['tint'] = shade) => this.ribbon((i) => {
       const w = (side < 0 ? p.wallL : p.wallR)[i] + 0.2;
@@ -90,42 +81,9 @@ export class TrackMesh {
     return m;
   }
 
-  /**
-   * Sweeps a cross-section along the track. Profiles listed left -> right face
-   * up / outward; right -> left face inward (tunnel ceilings).
-   */
-  private ribbon(profile: Profile, { tile, only = () => true, tint }: RibbonOptions, alongU = false) {
-    const p = this.path, n = p.n, m = profile(0).length;
-    const pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [];
-    const repeats = Math.round(p.length / tile), c = new Color();
-    for (let r = 0; r <= n; r++) {
-      const i = r % n, v = (r / n) * repeats;
-      for (const [lat, h, u] of profile(i)) {
-        const x = p.x[i] + p.rx[i] * lat, yy = p.y[i] + h, z = p.z[i] + p.rz[i] * lat;
-        pos.push(x, yy, z);
-        if (alongU) uv.push(v, u); else uv.push(u, v);
-        c.set(0xffffff);
-        tint?.(i, x, yy, z, c);
-        col.push(c.r, c.g, c.b);
-      }
-      if (r < n && only(i)) for (let k = 0; k < m - 1; k++) {
-        const a = r * m + k, b = a + 1, d = a + m, e = d + 1;
-        index.push(a, b, e, a, e, d);
-      }
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new Float32BufferAttribute(col, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    return g;
-  }
+  private ribbon(profile: Profile, options: RibbonOptions, alongU = false) { return ribbon(this.path, profile, options, alongU); }
 
-  private world(i: number, lat: number, h: number): P3 {
-    const p = this.path;
-    return [p.x[i] + p.rx[i] * lat, p.y[i] + h, p.z[i] + p.rz[i] * lat];
-  }
+  private world(i: number, lat: number, h: number): P3 { return at(this.path, i, lat, h); }
 
   private buildTunnels(land: Material, lining: Material) {
     const p = this.path, w = HW + 1.6;
@@ -161,12 +119,12 @@ export class TrackMesh {
       face.center = [m[0] - f[0] * 500, m[1], m[2] - f[2] * 500];
       ring.center = face.center;
       const N = 26;
-      const at = (pts: P3[], t: number): P3 => {
+      const along = (pts: P3[], t: number): P3 => {
         const u = Math.min(pts.length - 1.0001, t * (pts.length - 1)), k = Math.floor(u), q = u - k;
         return [0, 1, 2].map((e) => pts[k][e] + (pts[k + 1][e] - pts[k][e]) * q) as unknown as P3;
       };
       for (let k = 0; k < N; k++) {
-        const o0 = at(outline, k / N), o1 = at(outline, (k + 1) / N), i0 = at(inner, k / N), i1 = at(inner, (k + 1) / N);
+        const o0 = along(outline, k / N), o1 = along(outline, (k + 1) / N), i0 = along(inner, k / N), i1 = along(inner, (k + 1) / N);
         // Relief depends only on the edge index, so neighbouring faces share it.
         const mid = (u: P3, v: P3, e: number): P3 => { const d = e % 2 ? 1.3 : 0.4; return [(u[0] + v[0]) / 2 + f[0] * d, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2 + f[2] * d]; };
         const m0 = mid(o0, i0, k), m1 = mid(o1, i1, k + 1);
@@ -238,17 +196,7 @@ export class TrackMesh {
     this.add(g.build(), mat);
   }
 
-  private instances(geometry: BufferGeometry, material: Material, items: Array<{ i: number; lat: number; h: number; turn?: number }>) {
-    const p = this.path, mesh = new InstancedMesh(geometry, material, items.length);
-    const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), one = new Vector3(1, 1, 1), v = new Vector3();
-    items.forEach(({ i, lat, h, turn = 0 }, k) => {
-      q.setFromAxisAngle(up, -p.heading[i] + turn);
-      mesh.setMatrixAt(k, m.compose(v.set(...this.world(i, lat, h)), q, one));
-    });
-    mesh.castShadow = true;
-    mesh.computeBoundingSphere();
-    return mesh;
-  }
+  private instances(geometry: BufferGeometry, material: Material, items: Parameters<typeof alongTrack>[3]) { const m = alongTrack(this.path, geometry, material, items); m.castShadow = true; return m; }
 
   private buildSigns() {
     const p = this.path;

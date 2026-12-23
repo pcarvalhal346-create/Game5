@@ -4,7 +4,10 @@ import { clamp, rng } from '../core/math';
 type Ctx = CanvasRenderingContext2D;
 export interface Surface { map: Texture; normalMap: Texture; roughnessMap: Texture }
 
+/** Everything created since the last look; the world that made them also throws them away. */
+export const made: Texture[] = [];
 function finish<T extends Texture>(t: T, srgb: boolean) {
+  made.push(t);
   t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
   t.wrapS = t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter;

@@ -32,6 +32,7 @@ export class CarView {
     this.parts?.dispose();
     this.root.clear();
     this.parts = createCar(this.root, id, livery, tune);
+    this.parts.beams.visible = this.path.def.city;
   }
 
   snap() { this.first = true; }

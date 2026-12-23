@@ -5,6 +5,7 @@ import { collideCars, Vehicle } from '../vehicle/Vehicle';
 import { AIDriver } from '../ai/AIDriver';
 import { RacingLine } from '../ai/RacingLine';
 import { makeBottles, type Bottle } from '../track/stunts';
+import { Traffic, type Civilian } from './Traffic';
 
 const R = TUNING.race;
 export type Level = keyof typeof TUNING.ai.levels;
@@ -34,6 +35,8 @@ export interface RaceEvents {
   onOvertake?(e: Entrant): void;
   onTakedown?(e: Entrant, victim: Entrant): void;
   onBottle?(e: Entrant): void;
+  onSweep?(e: Entrant, v: Civilian, nitro: boolean): void; // knocked a civilian away
+  onNear?(e: Entrant): void; // passed one within a hand's breadth
   onCheckpoint?(e: Entrant): void;
   onFinish?(e: Entrant): void;
 }
@@ -56,7 +59,9 @@ export class RaceManager {
   guided = false;
   private lane = 0;
   readonly bottles: Bottle[];
-  takedowns = 0; stunts = 0;
+  readonly traffic: Traffic;
+  takedowns = 0; stunts = 0; nears = 0;
+  private anger = 0; // counts to the next attack
   level: Level = 'normal';
   events: RaceEvents = {};
   private readonly ahead = new Int8Array((R.opponents + 1) ** 2); // last known sign of progress(i) - progress(j)
@@ -65,6 +70,7 @@ export class RaceManager {
   constructor(readonly path: TrackPath) {
     this.line = new RacingLine(path);
     this.bottles = makeBottles(path);
+    this.traffic = new Traffic(path, path.def.traffic);
     for (let i = 0; i <= R.opponents; i++) {
       const car = new Vehicle(path);
       this.cars.push(car);
@@ -91,7 +97,8 @@ export class RaceManager {
       Object.assign(e, { lap: 0, checkpoint: 1, progress: s, prevS: e.car.hit.s, lapStart: 0, lastLap: 0, bestLap: 0, finishTime: 0, place: slot + 1 });
     });
     this.ahead.fill(0); this.passed.fill(0);
-    this.time = 0; this.wrongWay = 0; this.lane = 0; this.takedowns = this.stunts = 0;
+    this.time = 0; this.wrongWay = 0; this.lane = 0; this.takedowns = this.stunts = this.nears = 0; this.anger = 0;
+    this.traffic.reset();
     for (const b of this.bottles) b.wait = 0;
     this.rank();
   }
@@ -139,11 +146,12 @@ export class RaceManager {
         }
         if (this.phase !== 'attract' && !e.human) pace *= TUNING.ai.levels[this.level];
         if (e.finishTime > 0) pace = 0.7;
-        e.ai.update(dt, this.cars, pace);
+        e.ai.update(dt, this.cars, pace, this.traffic.list);
         if (e.ai.needsReset) { e.ai.needsReset = false; this.respawn(e.car); }
       }
     }
     this.duels(dt);
+    this.attack(dt);
     player.car.assist = this.autopilot || this.phase !== 'racing' ? 0 : 1;
     const c0 = player.car, v0 = c0.speed;
     c0.ease = 0;
@@ -159,6 +167,7 @@ export class RaceManager {
     }
     for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) { const hit = collideCars(this.cars[i], this.cars[j]); if (i === 0 && hit >= 0 && this.phase === 'racing') this.takedown(this.entrants[j], hit); }
     this.pickUp(dt);
+    this.traffic.step(dt, this.cars, this.road);
     if (this.phase === 'attract') return;
     for (const e of this.entrants) this.track(e);
     this.rank();
@@ -166,6 +175,36 @@ export class RaceManager {
     const c = player.car;
     const back = c.vx * Math.sin(c.hit.heading) - c.vz * Math.cos(c.hit.heading) < -4;
     this.wrongWay = back ? this.wrongWay + dt : 0;
+  }
+
+  private readonly road = {
+    onSweep: (i: number, v: Civilian) => {
+      const e = this.entrants[i], c = e.car, strong = c.boosting || c.whirl > 0;
+      if (strong) c.charge(TUNING.traffic.sweep);
+      if (this.phase === 'racing') this.events.onSweep?.(e, v, strong);
+    },
+    onNear: (i: number) => {
+      const e = this.entrants[i];
+      e.car.charge(TUNING.traffic.near);
+      if (e.human && this.phase === 'racing') { this.nears++; this.events.onNear?.(e); }
+    },
+  };
+
+  /** Every few seconds a rival running alongside swerves at the player. */
+  private attack(dt: number) {
+    const A = TUNING.ai, force = A.attack[this.level], p = this.player.car, L = this.path.length;
+    for (let i = 1; i < this.entrants.length; i++) this.entrants[i].ai.lunge = null;
+    if (!force || this.phase !== 'racing' || p.wreck > 0 || p.shield > 0) return;
+    let foe: Entrant | null = null;
+    for (let i = 1; i < this.entrants.length; i++) {
+      const c = this.cars[i], gap = mod(c.hit.s - p.hit.s + L / 2, L) - L / 2;
+      if (Math.abs(gap) < 4.5 && Math.abs(c.hit.lat - p.hit.lat) < 5 && c.wreck <= 0) foe = this.entrants[i];
+    }
+    if (!foe) { this.anger = Math.min(this.anger, A.attackEvery - 1); return; }
+    this.anger += dt * (0.5 + force);
+    if (this.anger < A.attackEvery) return;
+    foe.ai.lunge = foe.car.hit.lat + (p.hit.lat - foe.car.hit.lat) * (0.5 + 0.5 * force);
+    if (this.anger > A.attackEvery + A.attackTime) this.anger = 0;
   }
 
   private steerFor(dt: number) {

@@ -202,7 +202,7 @@ export class Vehicle {
     this.path.query(this.x, this.z, this.hit.index, this.hit);
     this.collideWalls();
     const was = this.ramp;
-    this.ramp = this.wreck > 0 ? null : liftByRamp(this.hit);
+    this.ramp = this.wreck > 0 ? null : liftByRamp(this.path.def.ramps, this.hit);
 
     // ── Vertical: follow the ground, leave it over sharp crests ──
     const ground = this.hit.y;

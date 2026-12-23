@@ -80,6 +80,15 @@ export const TUNING = {
     lane: 11, // m/s across the road with automatic steering
   },
 
+  traffic: {
+    speed: [19, 25], // m/s, slowest and fastest civilian
+    nearSpeed: 12, nearGap: 1.15, near: 0.1, // a close pass: speed difference, metres between the doors, nitro earned
+    sweep: 0.08, // nitro for knocking one away with nitro lit
+    keep: 0.66, keepNitro: 0.93, // speed left after hitting one, without and with nitro
+    wreck: 2.4, // seconds before it returns somewhere else
+    brakeRange: 1.5, // seconds ahead that the rivals look for it
+  },
+
   surface: {
     asphalt: { grip: 1, drag: 0, rough: 0 },
     curb: { grip: 0.96, drag: 0.2, rough: 0.35 },
@@ -94,8 +103,6 @@ export const TUNING = {
   track: {
     halfWidth: 8,
     curb: 1.1,
-    verge: 3.2, // space between asphalt and barrier on straights
-    runoff: 11, // the same, on the outside of corners
     bankMax: 0.075,
     sampleSpacing: 2,
   },
@@ -110,6 +117,7 @@ export const TUNING = {
     passDistance: 26,
     passOffset: 3.1,
     skills: [0.985, 0.955, 0.925],
+    attack: { facil: 0, normal: 0.45, dificil: 1 }, attackEvery: 5.5, attackTime: 0.9, // rivals leaning on the player: strength, seconds between and length
     levels: { facil: 0.82, normal: 0.9, dificil: 0.99 }, // pace of the whole field
     rubberRange: 160,
     rubberAhead: 0.07, // leader slows a little…

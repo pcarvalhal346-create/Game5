@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { TUNING, type SurfaceKind } from '../config/tuning';
 import { clamp, lerp, mod, smoothstep, wrapAngle } from '../core/math';
-import { FEATURES, LAYOUT, LAYOUT_SCALE } from './layout';
+import { TRACKS, type TrackDef } from './layout';
 
 const T = TUNING.track;
 
@@ -39,8 +39,9 @@ export class TrackPath {
   readonly tunnels: Array<[number, number]>;
   readonly bridgeRange: [number, number];
 
-  constructor() {
-    const curve = new CatmullRomCurve3(LAYOUT.map(([x, y, z]) => new Vector3(x * LAYOUT_SCALE, y, z * LAYOUT_SCALE)), true, 'centripetal');
+  constructor(readonly def: TrackDef = TRACKS.costa) {
+    const LAYOUT = def.layout;
+    const curve = new CatmullRomCurve3(LAYOUT.map(([x, y, z]) => new Vector3(x * def.scale, y, z * def.scale)), true, 'centripetal');
     curve.arcLengthDivisions = 6000;
     this.length = curve.getLength();
     const n = (this.n = Math.round(this.length / T.sampleSpacing));
@@ -80,17 +81,17 @@ export class TrackPath {
       }
       return best;
     };
-    this.tunnels = FEATURES.tunnels.map(([a, b]) => [at(a), at(b)]);
-    this.bridgeRange = [at(FEATURES.bridge[0]), at(FEATURES.bridge[1])];
+    this.tunnels = def.tunnels.map(([a, b]) => [at(a), at(b)]);
+    this.bridgeRange = def.bridge ? [at(def.bridge[0]), at(def.bridge[1])] : [0, -1];
     for (const [a, b] of this.tunnels) for (let i = a; i <= b; i++) this.tunnel[i] = 1;
     for (let i = this.bridgeRange[0]; i <= this.bridgeRange[1]; i++) this.bridge[i] = 1;
 
     // Barriers: tight on straights, tunnels and the bridge; run-off outside corners.
     for (let i = 0; i < n; i++) {
       const k = this.curvature[i];
-      const amount = smoothstep(1 / 260, 1 / 90, Math.abs(k)) * T.runoff;
-      this.wallL[i] = T.halfWidth + T.verge + (k > 0 ? amount : 0);
-      this.wallR[i] = T.halfWidth + T.verge + (k < 0 ? amount : 0);
+      const amount = smoothstep(1 / 260, 1 / 90, Math.abs(k)) * def.runoff;
+      this.wallL[i] = T.halfWidth + def.verge + (k > 0 ? amount : 0);
+      this.wallR[i] = T.halfWidth + def.verge + (k < 0 ? amount : 0);
     }
     this.smooth(this.wallL, 16); this.smooth(this.wallR, 16);
     const feature = f();
@@ -164,7 +165,7 @@ export class TrackPath {
     const a = Math.abs(lat);
     const wall = lat < 0 ? out.wallL : out.wallR;
     out.surface = a <= T.halfWidth ? 'asphalt' : a <= T.halfWidth + T.curb ? 'curb'
-      : this.tunnel[i] || this.bridge[i] ? 'asphalt' : wall > T.halfWidth + T.verge + 3 ? 'gravel' : 'grass';
+      : this.def.city || this.tunnel[i] || this.bridge[i] ? 'asphalt' : wall > T.halfWidth + this.def.verge + 3 ? 'gravel' : 'grass';
     return out;
   }
 

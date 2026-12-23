@@ -1,7 +1,7 @@
 import { DepthTexture, GLSL3, HalfFloatType, LinearFilter, Matrix4, NearestFilter, NoToneMapping, PCFShadowMap, ShaderMaterial, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { SUN } from './atmosphere';
+import { theme } from './atmosphere';
 
 export type Quality = 'baixa' | 'media' | 'alta' | 'ultra';
 interface Level { samples: number; bloom: boolean; shadow: number; lines: number; dpr: number; grass: number; steps: number; ao: number; live: number }
@@ -85,7 +85,7 @@ void main(){
 
 /** Final image: speed blur, lens fringe, filmic curve, split-tone grade, vignette, grain. */
 const FINISH = /* glsl */ `
-out vec4 o; in vec2 vUv; uniform sampler2D tC; uniform float blur,aspect,exposure,shock; uniform vec2 centre,px;
+out vec4 o; in vec2 vUv; uniform sampler2D tC; uniform float blur,aspect,exposure,shock,night; uniform vec2 centre,px;
 float r(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 vec3 curve(vec3 v){ // ACES fitted (Hill), keeps bright colours from clipping to pure hues
   v=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*v;
@@ -104,8 +104,9 @@ void main(){
   if(k<=.001){ float s=edge*edge*.0016; c.r=mix(c.r,textureLod(tC,vUv-d*s,0.).r,.7); c.b=mix(c.b,textureLod(tC,vUv+d*s,0.).b,.7); }
   c=curve(c*exposure*1.7);
   c+=vec3(.2,.02,.4)*shock*smoothstep(.25,1.05,edge);
+  c=mix(c,c*c*(3.-2.*c),night*.5); // deeper blacks after dark
   float l=dot(c,vec3(.2126,.7152,.0722));
-  c=mix(vec3(l),c,1.1);
+  c=mix(vec3(l),c,1.1+night*.08);
   c*=mix(vec3(.90,.98,1.12),vec3(1.05,1.,.93),smoothstep(.02,.65,l)); // teal shadows, amber lights
   c*=1.-.42*smoothstep(.5,1.25,edge);
   c=mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c));
@@ -126,10 +127,10 @@ export class Pipeline {
   private lightMat: ShaderMaterial | null = null;
   private readonly shaftMat = pass(SHAFTS, { tC: { value: null }, tD: { value: null }, sun: this.sun, power: this.power });
   private readonly combine = pass(COMBINE, { tC: { value: null }, tD: { value: null }, tR: { value: null }, tI: { value: null }, tS: { value: null }, px: this.px, range: this.range });
-  private readonly finish = pass(FINISH, { tC: { value: null }, blur: { value: 0 }, shock: { value: 0 }, aspect: { value: 1.7 }, exposure: { value: 1 }, centre: { value: new Vector2(0.5, 0.56) }, px: { value: new Vector2() } });
+  private readonly finish = pass(FINISH, { tC: { value: null }, blur: { value: 0 }, shock: { value: 0 }, aspect: { value: 1.7 }, exposure: { value: 1 }, night: { value: 0 }, centre: { value: new Vector2(0.5, 0.56) }, px: { value: new Vector2() } });
   private readonly dir = new Vector3();
 
-  constructor(private renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera) {
+  constructor(private renderer: WebGLRenderer, public scene: Scene, private camera: PerspectiveCamera) {
     renderer.toneMapping = NoToneMapping; // done in FINISH, after bloom
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
@@ -178,8 +179,8 @@ export class Pipeline {
       this.proj.value.copy(cam.projectionMatrix); this.inv.value.copy(cam.projectionMatrixInverse);
       this.up.value.set(0, 1, 0).transformDirection(cam.matrixWorldInverse);
       this.range.value.set(cam.near, cam.far);
-      const d = this.dir.copy(SUN).transformDirection(cam.matrixWorldInverse);
-      this.power.value = Math.max(0, -d.z - 0.25) * 0.035;
+      const d = this.dir.copy(theme.sun).transformDirection(cam.matrixWorldInverse);
+      this.power.value = Math.max(0, -d.z - 0.25) * 0.035 * theme.shafts;
       if (this.power.value) { d.applyMatrix4(cam.projectionMatrix); this.sun.value.set(d.x * 0.5 + 0.5, d.y * 0.5 + 0.5); }
       this.draw(this.feed(this.lightMat), this.light);
       this.draw(this.feed(this.shaftMat), this.shafts);
@@ -188,9 +189,11 @@ export class Pipeline {
       this.draw(this.combine, this.mixed);
       image = this.mixed;
     }
+    this.bloom.strength = theme.bloom; this.bloom.threshold = theme.shafts ? 2.5 : 1.1;
     if (LEVELS[this.level!].bloom) this.bloom.render(R, image, image, 0, false);
     this.finish.uniforms.tC.value = image.texture;
     this.finish.uniforms.shock.value = shock;
+    this.finish.uniforms.night.value = 1 - theme.shafts;
     this.finish.uniforms.blur.value = speed * 0.085;
     this.draw(this.finish, null);
   }

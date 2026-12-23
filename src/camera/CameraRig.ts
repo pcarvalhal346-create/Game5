@@ -18,14 +18,17 @@ export class CameraRig {
   private fov: number = C.fov;
   private shake = 0;
   private snapNext = true;
+  private prey: { x: number; z: number; wreck: number } | null = null; private glance = 0;
   private readonly look = new Vector3();
   private readonly offset = new Vector3();
   private readonly hit = newHit();
 
-  constructor(private path: TrackPath) {}
+  constructor(public path: TrackPath) {}
 
   toggle() { this.mode = this.mode === 'chase' ? 'hood' : 'chase'; this.snapNext = true; }
-  snap() { this.snapNext = true; }
+  snap() { this.snapNext = true; this.prey = null; this.glance = 0; }
+  /** Turns toward a car that has just been wrecked. */
+  watch(car: { x: number; z: number; wreck: number }) { this.prey = car; }
   bump(strength: number) { this.shake = Math.min(1, this.shake + strength * 0.07); }
   resize(aspect: number) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   /** Shifts the picture sideways so the car sits beside the title menu. */
@@ -41,7 +44,11 @@ export class CameraRig {
     const portrait = cam.aspect < 1 ? 1.25 : 1;
     // Aim between the nose and the direction of travel, and lean into the next bend.
     const bend = this.path.curvatureAt(car.hit.s + 12 + car.speed * 0.75);
-    const target = view.heading - car.slip * (1 - C.driftFollow) + (orbit ? orbit : clamp(bend * 22, -1, 1) * C.anticipation * v);
+    const target = view.heading + this.glance * 0.8 - car.slip * (1 - C.driftFollow) + (orbit ? orbit : clamp(bend * 22, -1, 1) * C.anticipation * v);
+    // After a takedown the camera swings to show the victim, then comes back.
+    let turn = 0;
+    if (this.prey) { const a = wrapAngle(Math.atan2(this.prey.x - p.x, -(this.prey.z - p.z)) - view.heading); if (this.prey.wreck < TUNING.stunt.wreck - 0.75 || this.prey.wreck <= 0) this.prey = null; else turn = clamp(a, -0.75, 0.75); }
+    this.glance = damp(this.glance, turn, this.prey ? 9 : 4, dt);
     this.shake = damp(this.shake, 0, 5, dt);
     const jitter = this.shake * 0.35 + (v > 0.8 ? Math.min(0.4, v - 0.8) * 0.05 : 0) + car.boost * 0.012;
     if (this.snapNext) { this.yaw = target; this.y = p.y; this.lean = 0; this.dist = C.distance; }

@@ -2,6 +2,7 @@ import { AdditiveBlending, CanvasTexture, Color, Group, LatheGeometry, Mesh, Mes
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TUNING } from '../config/tuning';
 import { GeoBuilder, type P3, type UVFn } from '../core/GeoBuilder';
+import { GLOW } from '../render/materials';
 import { reflectLive } from '../render/Mirror';
 import { canvasTexture, shadowTexture } from '../world/textures';
 import type { CarId, Tune } from './cars';
@@ -22,6 +23,12 @@ export const RIVALS: ReadonlyArray<readonly [CarId, Livery, Tune]> = [
   ['maresia', { base: '#4a1fc4', accent: '#0c0d14', detail: '#ffd23c', number: '27' }, { wing: 0, rims: 3, neon: 2, look: 1, finish: 0 }],
   ['sardinha', { base: '#e4e2dc', accent: '#c01f3c', detail: '#10264a', number: '8' }, { wing: 0, rims: 2, neon: 5, look: 1, finish: 0 }],
 ];
+/** In the city they bring something from the next century. */
+export const CITY_RIVALS: typeof RIVALS = [
+  ['fado', { base: '#d8430a', accent: '#0a0b10', detail: '#ffe9c4', number: '12' }, { wing: 0, rims: 4, neon: 3, look: 1, finish: 0 }],
+  ['corvo', { base: '#16131f', accent: '#5b1fd6', detail: '#ffd23c', number: '27' }, { wing: 0, rims: 4, neon: 2, look: 1, finish: 1 }],
+  ['raio', { base: '#d9dce2', accent: '#c01f3c', detail: '#0e1a33', number: '8' }, { wing: 0, rims: 4, neon: 5, look: 1, finish: 0 }],
+];
 const NEON = [null, new Color(0.1, 2.6, 3.4), new Color(1.7, 0.25, 3.6), new Color(3.6, 1.1, 0.12), new Color(0.35, 3.4, 0.3), new Color(3.6, 0.12, 0.2)];
 
 const R = TUNING.vehicle.wheelRadius, TRACK = 0.815, ARCH = 0.392;
@@ -40,7 +47,8 @@ interface Body {
   hood: [number, number]; // bonnet camera: y, z
   door: [number, number]; number: [number, number]; // shut lines; height and size of the number
   intake: [number, number, number] | null; // side intake: z start, z end, height share
-  lamps: 'claw' | 'blade' | 'slats' | 'halo'; tail: 'claw' | 'rings' | 'blades' | 'brackets'; wing: 'swan' | 'lip' | 'endplate' | 'roof';
+  lamps: 'claw' | 'blade' | 'slats' | 'halo' | 'bar' | 'fang' | 'pixel'; tail: 'claw' | 'rings' | 'blades' | 'brackets' | 'bar' | 'core' | 'pixel'; wing: 'swan' | 'lip' | 'endplate' | 'roof' | 'fins' | 'arc' | 'edge';
+  hard?: true; // folded from flat panels, with lines of light along the creases
 }
 const BODIES: Record<CarId, Body> = {
   vaga: { // cab-forward mid-engined wedge
@@ -99,6 +107,48 @@ const BODIES: Record<CarId, Body> = {
     door: [-0.6, 0.42], number: [0.5, 62], intake: null,
     lamps: 'halo', tail: 'brackets', wing: 'roof',
   },
+  corvo: { // one straight line from the nose to the roof, twin tail fins
+    hard: true, z0: -2.32, z1: 2.2, front: -1.42, rear: 1.34,
+    width: [[-2.32, 0.52], [-2.12, 0.86], [-1.42, 0.98], [-0.85, 0.88], [0.25, 0.87], [0.75, 0.97], [1.34, 1.02], [1.8, 1.0], [2.2, 0.84]],
+    shoulder: [[-2.32, 0.33], [-1.95, 0.52], [-1.42, 0.79], [-0.9, 0.68], [0.3, 0.76], [1.34, 0.95], [2.2, 0.92]],
+    deck: [[-2.32, 0.33], [-1.15, 0.62], [0.6, 0.83], [1.6, 0.93], [2.2, 0.95]],
+    floor: [[-2.32, 0.17], [-2.05, 0.11], [1.75, 0.12], [2.0, 0.22], [2.2, 0.38]],
+    roof: [[-1.3, 0.57], [-0.1, 1.07], [0.35, 1.09], [1.95, 0.92]],
+    cabin: [[-1.3, 0.16], [-0.6, 0.62], [0.3, 0.72], [1.2, 0.5], [1.95, 0.24]],
+    crown: 0.7, hollow: 0.1, dome: 0,
+    cover: (m, a) => (m > 0.62 ? 'paint' : m > 0.55 || (m > -0.12 && m < -0.04 && a < 62) || (a > 50 && a < 55) ? 'dark' : 'glass'),
+    mirror: [-0.03, -0.12, -0.2], exhausts: [[0.13, 0.5, 0.075]], hood: [1.12, -0.5],
+    door: [-0.8, 0.4], number: [0.46, 52], intake: [0.28, 0.92, 0.58],
+    lamps: 'bar', tail: 'bar', wing: 'fins',
+  },
+  raio: { // glass bubble far forward between four separate fenders
+    hard: true, z0: -2.12, z1: 2.16, front: -1.32, rear: 1.32,
+    width: [[-2.12, 0.62], [-1.95, 0.93], [-1.32, 1.0], [-0.85, 0.8], [0.15, 0.74], [0.75, 0.94], [1.32, 1.04], [1.85, 1.0], [2.16, 0.9]],
+    shoulder: [[-2.12, 0.4], [-1.85, 0.66], [-1.32, 0.86], [-0.85, 0.6], [0.2, 0.62], [0.8, 0.82], [1.32, 0.98], [1.8, 0.93], [2.16, 0.84]],
+    deck: [[-2.12, 0.4], [-1.6, 0.52], [-0.9, 0.68], [0.5, 0.78], [1.4, 0.8], [2.16, 0.82]],
+    floor: [[-2.12, 0.17], [-1.95, 0.11], [1.75, 0.12], [2.0, 0.22], [2.16, 0.36]],
+    roof: [[-1.5, 0.55], [-0.75, 1.0], [-0.25, 1.13], [0.3, 1.11], [1.05, 0.9], [1.7, 0.83]],
+    cabin: [[-1.5, 0.2], [-0.95, 0.56], [-0.3, 0.7], [0.3, 0.68], [1.05, 0.42], [1.7, 0.16]],
+    crown: 1.1, hollow: 0.05, dome: 0,
+    cover: (m, a) => (m > 0.5 ? 'paint' : m > 0.42 || (m > -0.32 && m < -0.25) || a < 7 ? 'dark' : 'glass'),
+    mirror: [-0.04, -0.06, -0.4], exhausts: [[0.2, 0.5, 0.07], [0.0, 0.5, 0.09]], hood: [1.18, -0.7],
+    door: [-0.75, 0.35], number: [0.4, 46], intake: [0.2, 0.9, 0.55],
+    lamps: 'fang', tail: 'core', wing: 'arc',
+  },
+  fado: { // long folded roof cut off at the tail
+    hard: true, z0: -2.26, z1: 2.1, front: -1.4, rear: 1.28,
+    width: [[-2.26, 0.74], [-2.12, 0.9], [-1.4, 0.97], [-0.8, 0.89], [0.2, 0.89], [0.7, 0.95], [1.28, 1.01], [1.75, 0.99], [2.1, 0.92]],
+    shoulder: [[-2.26, 0.56], [-1.9, 0.72], [-1.4, 0.83], [-0.7, 0.8], [0.4, 0.86], [1.28, 0.97], [2.1, 0.98]],
+    deck: [[-2.26, 0.56], [-1.95, 0.7], [-0.9, 0.84], [0.6, 0.92], [2.1, 1.0]],
+    floor: [[-2.26, 0.18], [-2.05, 0.12], [1.7, 0.13], [1.95, 0.22], [2.1, 0.36]],
+    roof: [[-0.95, 0.83], [-0.12, 1.2], [0.4, 1.25], [1.45, 1.2], [1.96, 1.02]],
+    cabin: [[-0.95, 0.5], [-0.3, 0.7], [0.4, 0.75], [1.35, 0.7], [1.96, 0.56]],
+    crown: 0.6, hollow: 0.09, dome: 0.03,
+    cover: (m, a) => (m > -0.02 && a > 50 && m < 1.35 ? 'paint' : m > 1.0 && a < 40 ? 'paint' : (m > -0.1 && a > 44 && m < 1.42) || (m > 0.42 && m < 0.5 && a < 50) || (m < -0.1 && a > 46 && a < 51) ? 'dark' : 'glass'),
+    mirror: [-0.02, 0.0, 0.0], exhausts: [[0.42, 0.27, 0.06], [0.58, 0.27, 0.06]], hood: [1.24, -0.4],
+    door: [-0.6, 0.5], number: [0.5, 58], intake: [-0.96, -0.6, 0.52],
+    lamps: 'pixel', tail: 'pixel', wing: 'edge',
+  },
 };
 
 /** Smooth monotone curve through keys: the car's proportions along its length (z, nose < 0). */
@@ -112,6 +162,8 @@ const curve = (...keys: Array<[number, number]>) => {
     return (2 * t3 - 3 * t2 + 1) * keys[k][1] + (t3 - 2 * t2 + t) * h * m[k] + (3 * t2 - 2 * t3) * keys[k + 1][1] + (t3 - t2) * h * m[k + 1];
   };
 };
+/** The same keys joined by straight lines, for folded bodies. */
+const folded = (...keys: Array<[number, number]>) => (z: number) => { let k = 0; while (k < keys.length - 2 && z > keys[k + 1][0]) k++; const [a, u] = keys[k], [b, v] = keys[k + 1]; return u + (v - u) * Math.max(0, Math.min(1, (z - a) / (b - a))); };
 const N = 20; // points from sill to centre line
 // Paint atlas: top view (v > .5), left side (.25-.5), right side (0-.25). Length maps to u.
 const U = (z: number) => (z + 2.25) / 4.5;
@@ -160,9 +212,10 @@ const shift = (d: P3, l: Four) => l.map((p) => [p[0] + d[0] * Math.sign(p[0]), p
 const cached = <K, V>(make: (k: K) => V) => { const m = new Map<K, V>(); return (k: K) => { let v = m.get(k); if (!v) m.set(k, (v = make(k))); return v; }; };
 const CARBON = 0x12141a, DARK = 0x07080b;
 
+const facetX = folded([0, 1], [0.43, 0.84], [0.79, 0.44], [1, 0]), facetY = folded([0, 0], [0.43, 0.66], [0.79, 0.97], [1, 1]);
 const shell = cached((id: CarId) => {
   const B = BODIES[id], { z0: Z0, z1: Z1, front: FRONT, rear: REAR } = B;
-  const halfWidth = curve(...B.width), shoulder = curve(...B.shoulder), deck = curve(...B.deck), floor = curve(...B.floor), roof = curve(...B.roof), cabin = curve(...B.cabin);
+  const shape = B.hard ? folded : curve, halfWidth = shape(...B.width), shoulder = shape(...B.shoulder), deck = shape(...B.deck), floor = shape(...B.floor), roof = shape(...B.roof), cabin = shape(...B.cabin);
   const sill = (z: number) => {
     for (const w of [FRONT, REAR]) { const d = Math.abs(z - w); if (d < ARCH) return Math.max(floor(z), R + Math.sqrt(ARCH * ARCH - d * d)); }
     return floor(z);
@@ -170,15 +223,18 @@ const shell = cached((id: CarId) => {
   const stations: number[] = [];
   for (let z = Z0; z < Z1; z += 0.07) if (![FRONT, REAR].some((w) => Math.abs(z - w) < ARCH + 0.02)) stations.push(z);
   stations.push(Z1, Z0 + 0.03);
+  // Folds fall exactly on their keys.
+  if (B.hard) for (const [z] of [...B.width, ...B.shoulder, ...B.deck]) if (z > Z0 + 0.03 && z < Z1 && ![FRONT, REAR].some((w) => Math.abs(z - w) < ARCH + 0.02) && !stations.includes(z)) stations.push(z);
   for (const w of [FRONT, REAR]) { stations.push(w - ARCH - 0.004, w + ARCH + 0.004); for (let k = 0; k <= 18; k++) stations.push(w - Math.cos((k / 18) * Math.PI) * ARCH); }
   stations.sort((a, b) => a - b);
 
-  const near = (z: number, w: number, s: number) => Math.exp(-(((z - w) / s) ** 2));
+  const near = (z: number, w: number, s: number) => (B.hard ? Math.max(0, 1 - Math.abs(z - w) / (s * 1.5)) : Math.exp(-(((z - w) / s) ** 2)));
   /** Side section: tucked sill, scalloped door, a sharp waistline, then a chamfer up to the shoulder. */
   const side = (z: number, f: number) => {
     const open = Math.max(0, 1 - near(z, FRONT, 0.62) - near(z, REAR, 0.62)), waist = 0.74;
     if (f > waist) return -0.13 * ((f - waist) / (1 - waist)) ** 1.15;
     const q = f / waist;
+    if (B.hard) return -0.05 * Math.max(0, 1 - f / 0.14) - B.hollow * open * (q < 0.62 ? q / 0.62 : (1 - q) / 0.38); // two flat panels meeting low on the door
     return -0.055 * Math.max(0, 1 - f / 0.14) - B.hollow * open * Math.sin(Math.PI * q ** 1.25) ** 1.3;
   };
   /** Surface point: t = 0 at the sill, 0.6 at the shoulder crease, 1 on the centre line. */
@@ -188,13 +244,14 @@ const shell = cached((id: CarId) => {
     const q = (t - 0.6) / 0.4, x = (w - 0.13) * (1 - q);
     const crown = B.crown * (near(z, FRONT, 0.42) * 0.05 + near(z, REAR, 0.45) * 0.03);
     const dome = B.dome * Math.max(0, Math.min(1, (q - 0.42) / 0.1)) * Math.max(0, 1 - Math.abs(z - (FRONT + 0.25)) / 0.95) ** 0.5;
-    return [x, hi + (d + 0.02 - hi) * (1 - (1 - q) ** 1.7) + crown * Math.sin(Math.PI * Math.min(1, q * 2.3)) + dome, z];
+    return [x, hi + (d + 0.02 - hi) * (B.hard ? Math.min(1, q / 0.35) : 1 - (1 - q) ** 1.7) + crown * Math.sin(Math.PI * Math.min(1, q * 2.3)) + dome, z];
   };
   const canopy = (z: number, a: number): P3 => {
     const base = Math.min(deck(z), roof(z)) - 0.05, w = cabin(z), c = Math.max(0, Math.cos(a)), s = Math.sin(a);
+    if (B.hard) { const e = a / (Math.PI / 2); return [w * facetX(e), base + (roof(z) - base) * facetY(e), z]; }
     return [w * c ** 0.62 * (1 - 0.19 * s), base + (roof(z) - base) * s ** 0.72, z];
   };
-  const body = new GeoBuilder().map(paintUV), trim = new GeoBuilder(), glass = new GeoBuilder(), lights = new GeoBuilder().color(0xffffff), brake = new GeoBuilder().color(0xffffff);
+  const body = new GeoBuilder().map(paintUV), trim = new GeoBuilder(), glass = new GeoBuilder(), lights = new GeoBuilder().color(0xffffff), brake = new GeoBuilder().color(0xffffff), lines = new GeoBuilder().color(0xffffff);
   /** Round face looking along z (dir = -1 front, 1 rear), optionally a ring. */
   const disc = (g: GeoBuilder, x: number, y: number, z: number, r: number, dir: number, inner = 0, sides = 20) => {
     g.center = [x, y, z - dir];
@@ -249,6 +306,20 @@ const shell = cached((id: CarId) => {
   } else if (B.lamps === 'slats') {
     patch(trim.color(DARK), F + 0.08, F + 0.46, () => 0.46, (q) => 0.72 - q * 0.05, 0.007);
     for (const t of [0.49, 0.56, 0.63]) patch(lights, F + 0.11, F + 0.42 - (t - 0.49), () => t, () => t + 0.024, 0.016);
+  } else if (B.lamps === 'bar') { // one line across the nose, folding back over the fenders
+    const w = halfWidth(Z0), y = shoulder(Z0) - 0.03;
+    lights.box(0, y, Z0 - 0.01, w * 1.96, 0.016, 0.02);
+    patch(trim.color(DARK), F, F + 0.52, () => 0.5, (q) => 0.62 - q * 0.02, 0.006);
+    patch(lights, F, F + 0.5, () => 0.575, () => 0.597, 0.014); patch(lights, F + 0.06, F + 0.12, () => 0.36, () => 0.56, 0.014, 2); patch(lights, F + 0.18, F + 0.215, () => 0.42, () => 0.56, 0.014, 2);
+  } else if (B.lamps === 'fang') { // upright blades on the fender tips
+    patch(trim.color(DARK), F + 0.02, F + 0.34, () => 0.16, () => 0.57, 0.006);
+    patch(lights, F + 0.05, F + 0.09, () => 0.14, () => 0.57, 0.016, 2); patch(lights, F + 0.15, F + 0.175, () => 0.26, () => 0.55, 0.016, 2); patch(lights, F + 0.23, F + 0.245, () => 0.36, () => 0.54, 0.016, 2);
+    lights.box(0, shoulder(Z0) - 0.05, Z0 - 0.012, 0.34, 0.012, 0.02);
+  } else if (B.lamps === 'pixel') { // a matrix of square lights in a dark band
+    const w = halfWidth(Z0), y = shoulder(Z0) - 0.075;
+    trim.color(DARK).box(0, y, Z0 - 0.004, w * 1.9, 0.13, 0.02);
+    for (const s of [-1, 1]) for (let k = 0; k < 7; k++) for (const v of [-1, 0, 1]) if (k > 3 || v === 0 || (k + v) % 2) lights.box(s * (0.2 + k * 0.077), y + v * 0.036, Z0 - 0.02, 0.05, 0.022, 0.012);
+    patch(lights, F + 0.02, F + 0.34, () => 0.56, () => 0.58, 0.014);
   } else {
     trim.color(DARK).box(0, 0.475, Z0 - 0.004, 1.3, 0.15, 0.03);
     for (const s of [-1, 1]) for (const x of [0.36, 0.54]) { trim.color(0x30343d); disc(trim, s * x, 0.475, Z0 - 0.02, 0.07, -1, 0, 6); disc(lights, s * x, 0.475, Z0 - 0.024, 0.066, -1, 0.05, 6); disc(lights, s * x, 0.475, Z0 - 0.024, 0.024, -1, 0, 6); }
@@ -285,7 +356,7 @@ const shell = cached((id: CarId) => {
   trim.color(DARK).hexa([[-w1 * 0.8, lo, Z1 - 0.04], [w1 * 0.8, lo, Z1 - 0.04], [w1 * 0.8, lo, zr], [-w1 * 0.8, lo, zr]], [[-w1 + 0.03, hi, Z1 - 0.04], [w1 - 0.03, hi, Z1 - 0.04], [w1 - 0.03, hi, zr], [-w1 + 0.03, hi, zr]]);
   for (let k = 1; k < 7; k++) { const y = lo + (hi - lo) * (k / 7) - 0.01; trim.color(0x1d2027).box(0, y, zr + 0.003, w1 * (1.58 + 0.03 * k), 0.012, 0.012); }
   // Painted bumper corners step out over the mesh.
-  pair(body, [[w1 * 0.5, lo - 0.05, Z1 - 0.05], [w1 * 0.84, lo - 0.05, Z1 - 0.05], [w1 * 0.84, lo - 0.05, Z1 + 0.05], [w1 * 0.56, lo - 0.05, Z1 + 0.05]], [[w1 * 0.66, lo + 0.17, Z1 - 0.05], [w1 * 0.95, lo + 0.21, Z1 - 0.05], [w1 * 0.95, lo + 0.21, Z1 + 0.035], [w1 * 0.7, lo + 0.17, Z1 + 0.035]]);
+  if (!B.hard) pair(body, [[w1 * 0.5, lo - 0.05, Z1 - 0.05], [w1 * 0.84, lo - 0.05, Z1 - 0.05], [w1 * 0.84, lo - 0.05, Z1 + 0.05], [w1 * 0.56, lo - 0.05, Z1 + 0.05]], [[w1 * 0.66, lo + 0.17, Z1 - 0.05], [w1 * 0.95, lo + 0.21, Z1 - 0.05], [w1 * 0.95, lo + 0.21, Z1 + 0.035], [w1 * 0.7, lo + 0.17, Z1 + 0.035]]);
   const ly = hi - 0.04;
   if (B.tail === 'claw') { // thin light line, ends hooked downward
     brake.box(0, ly, zr + 0.012, w1 * 1.86, 0.018, 0.02);
@@ -295,6 +366,15 @@ const shell = cached((id: CarId) => {
     brake.box(0, ly - 0.07, zr + 0.012, 0.5, 0.012, 0.014);
   } else if (B.tail === 'blades') {
     for (const s of [-1, 1]) { brake.box(s * (w1 - 0.045), (lo + hi) / 2 + 0.02, zr + 0.01, 0.022, hi - lo - 0.04, 0.02); for (let k = 0; k < 3; k++) brake.box(s * (w1 - 0.17 - k * 0.02), hi - 0.06 - k * 0.075, zr + 0.01, 0.17, 0.016, 0.02); }
+  } else if (B.tail === 'bar') { // full-width line over a row of dashes
+    brake.box(0, ly, zr + 0.012, w1 * 1.94, 0.03, 0.02);
+    for (const s of [-1, 1]) for (let k = 0; k < 6; k++) brake.box(s * (w1 - 0.09 - k * 0.095), ly - 0.05, zr + 0.01, 0.062, 0.012, 0.02);
+  } else if (B.tail === 'core') { // glowing hexagon around the jets, blades at the edges
+    trim.color(0x4a4f5a); disc(trim, 0, 0.5, zr + 0.012, 0.31, 1, 0.27, 6); disc(brake, 0, 0.5, zr + 0.016, 0.275, 1, 0.245, 6);
+    for (const s of [-1, 1]) { brake.box(s * (w1 - 0.05), (lo + hi) / 2 + 0.05, zr + 0.01, 0.024, (hi - lo) * 0.8, 0.02); brake.box(s * (w1 * 0.66), ly, zr + 0.01, w1 * 0.6, 0.018, 0.02); }
+  } else if (B.tail === 'pixel') {
+    trim.color(DARK).box(0, ly - 0.05, zr + 0.004, w1 * 1.9, 0.17, 0.02);
+    for (let k = -10; k <= 10; k++) for (const v of [-1, 0, 1]) if (Math.abs(k) > 6 || v === 0 || (Math.abs(k) + v) % 3 === 0) brake.box((k * w1 * 0.9) / 10, ly - 0.05 + v * 0.044, zr + 0.016, 0.052, 0.024, 0.012);
   } else for (const s of [-1, 1]) { const x = w1 - 0.1; trim.color(DARK).box(s * x, 0.76, Z1 + 0.006, 0.24, 0.3, 0.03); for (const y of [0.88, 0.64]) brake.box(s * x, y, zr + 0.016, 0.18, 0.024, 0.02); brake.box(s * (x + 0.08), 0.76, zr + 0.016, 0.024, 0.24, 0.02).box(s * (x - 0.03), 0.76, zr + 0.016, 0.05, 0.05, 0.02); }
   const py = B.tail === 'brackets' ? 0.66 : (lo + hi) / 2 + (B.exhausts[0][1] > 0.4 ? 0.11 : -0.03);
   trim.color(0x0a0b0f).box(0, py, zr + 0.012, 0.4, 0.1, 0.012).color(0xd9d6cb).box(0, py, zr + 0.017, 0.37, 0.075, 0.01);
@@ -335,18 +415,25 @@ const shell = cached((id: CarId) => {
   // Mirrors on slim stalks.
   pair(trim.color(CARBON), shift(B.mirror, [[0.68, 0.84, -0.42], [0.88, 0.9, -0.42], [0.88, 0.9, -0.39], [0.68, 0.84, -0.37]]), shift(B.mirror, [[0.68, 0.855, -0.42], [0.88, 0.915, -0.42], [0.88, 0.915, -0.39], [0.68, 0.855, -0.37]]));
   pair(body, shift(B.mirror, [[0.85, 0.89, -0.5], [1.02, 0.905, -0.4], [1.02, 0.905, -0.33], [0.85, 0.885, -0.33]]), shift(B.mirror, [[0.86, 0.965, -0.42], [1.0, 0.97, -0.37], [1.01, 0.975, -0.33], [0.86, 0.975, -0.33]]));
+  // Lines of light along the folds: waist, bonnet, sills and around the arches.
+  if (B.hard) {
+    patch(lines, F + 0.5, Z1 - 0.06, () => 0.588, () => 0.602, 0.012, 46);
+    patch(lines, F + 0.12, Math.min(B.roof[0][0] + 0.1, F + 1.1), (q) => 0.76 + q * 0.06, (q) => 0.772 + q * 0.06, 0.012, 14);
+    patch(lines, FRONT + ARCH + 0.03, REAR - ARCH - 0.03, () => 0.05, () => 0.075, 0.012, 12);
+    patch(lines, FRONT + ARCH + 0.1, REAR - ARCH - 0.08, (q) => 0.2 + q * 0.22, (q) => 0.212 + q * 0.225, 0.012, 10);
+  }
   // Neon tubes under the sills and bumpers.
   const neon = new GeoBuilder().color(0xffffff);
   for (const s of [-1, 1]) neon.box(s * (halfWidth(0) - 0.06), 0.088, (a + b) / 2, 0.025, 0.02, b - a);
   neon.box(0, 0.088, Z0 + 0.12, 1.2, 0.02, 0.025);
-  return { body: smooth(body.build(), 0.5), trim: trim.build(), glass: smooth(glass.build(), 1.1), lights: lights.build(), brake: brake.build(), flame: flame.build(), neon: neon.build() };
+  return { lines: lines.build(), body: smooth(body.build(), B.hard ? 0.16 : 0.5), trim: trim.build(), glass: smooth(glass.build(), B.hard ? 0.16 : 1.1), lights: lights.build(), brake: brake.build(), flame: flame.build(), neon: neon.build() };
 });
 
 /** Wings bolt onto any car; style 0 is the one each car comes with. */
 const spoiler = cached((key: string) => {
   const [id, n] = key.split(':') as [CarId, string], B = BODIES[id], Z = B.z1, y0 = curve(...B.deck)(Z - 0.25);
   const style = n === '0' ? B.wing : (['', 'gt', 'double', 'lip'] as const)[Number(n)];
-  const paint = new GeoBuilder().map(paintUV), trim = new GeoBuilder(), brake = new GeoBuilder().color(0xffffff);
+  const paint = new GeoBuilder().map(paintUV), trim = new GeoBuilder(), brake = new GeoBuilder().color(0xffffff), lines = new GeoBuilder().color(0xffffff);
   /** Aerofoil blade across the car, dropping toward the tips. */
   const blade = (half: number, y: number, z: number, chord: number, droop = 0) => {
     const foil: Array<[number, number]> = [[0, 0.02], [0.1, 0], [0.45, 0.005], [1, 0.075], [1, 0.095], [0.5, 0.045], [0.15, 0.045]];
@@ -361,14 +448,31 @@ const spoiler = cached((key: string) => {
   else if (style === 'gt') { blade(1.0, y0 + 0.42, Z - 0.26, 0.4); strut(0.42, y0 - 0.04, y0 + 0.45, Z - 0.34, 0.2); plate(1.0, y0 + 0.24, Z - 0.3, 0.27, 0.52); }
   else if (style === 'double') { blade(0.95, y0 + 0.2, Z - 0.3, 0.36); blade(0.95, y0 + 0.4, Z - 0.1, 0.24); strut(0.4, y0 - 0.04, y0 + 0.23, Z - 0.3, 0.12); plate(0.95, y0 + 0.08, Z - 0.34, 0.42, 0.52); }
   else if (style === 'endplate') { blade(0.97, 0.955, Z - 0.26, 0.4); plate(0.97, 0.66, Z - 0.36, 0.38, 0.54); strut(0.3, 0.68, 0.98, Z - 0.3, 0.14); }
-  else if (style === 'roof') {
+  else if (style === 'fins') { // two canted fins, light along the trailing edge
+    pair(paint, [[0.6, y0 - 0.05, Z - 1.0], [0.63, y0 - 0.05, Z - 1.0], [0.8, y0 - 0.03, Z - 0.02], [0.77, y0 - 0.03, Z - 0.02]], [[0.76, y0 + 0.34, Z - 0.2], [0.775, y0 + 0.34, Z - 0.2], [0.9, y0 + 0.36, Z + 0.16], [0.885, y0 + 0.36, Z + 0.16]]);
+    pair(lines, [[0.775, y0 - 0.02, Z - 0.015], [0.795, y0 - 0.02, Z - 0.015], [0.795, y0 - 0.02, Z + 0.005], [0.775, y0 - 0.02, Z + 0.005]], [[0.885, y0 + 0.36, Z + 0.16], [0.9, y0 + 0.36, Z + 0.16], [0.9, y0 + 0.36, Z + 0.18], [0.885, y0 + 0.36, Z + 0.18]]);
+    trim.color(CARBON).hexa([[-0.78, y0, Z - 0.14], [0.78, y0, Z - 0.14], [0.79, y0 - 0.01, Z + 0.04], [-0.79, y0 - 0.01, Z + 0.04]], [[-0.78, y0 + 0.02, Z - 0.14], [0.78, y0 + 0.02, Z - 0.14], [0.79, y0 + 0.06, Z + 0.07], [-0.79, y0 + 0.06, Z + 0.07]]);
+  } else if (style === 'arc') { // bridge from fender to fender
+    blade(1.0, y0 + 0.4, Z - 0.34, 0.34, 0.3); plate(1.0, y0 - 0.06, Z - 0.42, 0.2, 0.46);
+    for (let k = 0; k < 8; k++) { const f = (j: number): P3 => { const q = -1 + (j / 8) * 2; return [q, y0 + 0.485 - 0.3 * q ** 4, Z + 0.005]; }, a = f(k), b = f(k + 1), up = (p: P3, y: number, z: number): P3 => [p[0], p[1] + y, p[2] + z]; lines.hexa([a, b, up(b, 0, 0.016), up(a, 0, 0.016)], [up(a, 0.016, 0), up(b, 0.016, 0), up(b, 0.016, 0.016), up(a, 0.016, 0.016)]); }
+  } else if (style === 'edge') { // blade floating off the roof
+    trim.color(CARBON).hexa([[-0.62, 1.2, 1.36], [0.62, 1.2, 1.36], [0.7, 1.21, 2.02], [-0.7, 1.21, 2.02]], [[-0.62, 1.225, 1.36], [0.62, 1.225, 1.36], [0.7, 1.25, 2.02], [-0.7, 1.25, 2.02]]);
+    pair(paint, [[0.6, 1.0, 1.7], [0.62, 1.0, 1.7], [0.72, 1.0, 2.04], [0.7, 1.0, 2.04]], [[0.62, 1.22, 1.4], [0.64, 1.22, 1.4], [0.715, 1.25, 2.04], [0.695, 1.25, 2.04]]);
+    lines.box(0, 1.232, 2.03, 1.36, 0.014, 0.014); brake.box(0, 1.215, 2.026, 0.5, 0.014, 0.012);
+  } else if (style === 'roof') {
     paint.hexa([[-0.62, 1.255, 1.02], [0.62, 1.255, 1.02], [0.66, 1.285, 1.66], [-0.66, 1.285, 1.66]], [[-0.6, 1.295, 1.02], [0.6, 1.295, 1.02], [0.64, 1.325, 1.66], [-0.64, 1.325, 1.66]]);
     plate(0.65, 1.14, 1.3, 0.2, 0.4); trim.color(CARBON).box(0, 1.315, 1.69, 1.28, 0.05, 0.05); brake.box(0, 1.3, 1.72, 0.4, 0.016, 0.012);
   } else {
     const y = curve(...B.deck)(Z);
     trim.color(CARBON).hexa([[-0.74, y - 0.05, Z - 0.3], [0.74, y - 0.05, Z - 0.3], [0.76, y - 0.06, Z + 0.03], [-0.76, y - 0.06, Z + 0.03]], [[-0.7, y + 0.01, Z - 0.26], [0.7, y + 0.01, Z - 0.26], [0.74, y + 0.095, Z + 0.08], [-0.74, y + 0.095, Z + 0.08]]);
   }
-  return { paint: paint.build(), trim: trim.build(), brake: brake.build() };
+  return { paint: paint.build(), trim: trim.build(), brake: brake.build(), lines: lines.build() };
+});
+/** Hoop of light on both faces of a wheel. */
+const hoop = cached((_: 0) => {
+  const g = new GeoBuilder().color(0xffffff), M = 40, at = (r: number, x: number, k: number): P3 => { const a = (k / M) * 6.28319; return [x, Math.cos(a) * r, Math.sin(a) * r]; };
+  for (const s of [-1, 1]) { g.center = [0, 0, 0]; for (let k = 0; k < M; k++) if (k % 10 !== 9) g.quad(at(R * 0.735, s * 0.139, k), at(R * 0.785, s * 0.141, k), at(R * 0.785, s * 0.141, k + 1), at(R * 0.735, s * 0.139, k + 1)); }
+  return g.build();
 });
 
 const tyreGeometry = cached((_: 0) => {
@@ -383,7 +487,7 @@ const discGeometry = cached((_: 0) => {
   }
   return g.build();
 });
-/** Rims: 0 turbine, 1 five split stars, 2 fine spokes, 3 aero disc. */
+/** Rims: 0 turbine, 1 five split stars, 2 fine spokes, 3 aero disc, 4 dark triads for the hoop of light. */
 const rimGeometry = cached((style: number) => {
   const g = new GeoBuilder(), M = 48, r1 = R * 0.79, ring = (rad: number, x: number, a: number): P3 => [x, Math.cos(a) * rad, Math.sin(a) * rad];
   const face = style === 1 ? 0xd8b46a : style === 2 ? 0xe4e7ee : style === 3 ? 0x2a2d35 : 0x3a3e48, edge = style === 1 ? 0xf0d394 : 0xe4e7ee;
@@ -400,6 +504,7 @@ const rimGeometry = cached((style: number) => {
       g.center = [0, Math.cos(a) * R * 0.35, Math.sin(a) * R * 0.35]; g.color(col).quad(q0, q1, m1, m0).quad(m0, m1, e1, e0);
       g.color(0x1d2026); for (const [p, q, r] of [[q0, m0, e0], [q1, m1, e1]]) g.quad(p, q, back(q), back(p)).quad(q, r, back(r), back(q));
     };
+    if (style === 4) for (let k = 0; k < 6; k++) spoke((Math.floor(k / 2) / 3) * Math.PI * 2 + (k % 2 ? 0.3 : -0.3), 0.42, 0.13, k % 2 ? 0.14 : -0.14, 0x20232b);
     if (style === 0) for (let k = 0; k < 9; k++) spoke((k / 9) * Math.PI * 2, 0.3, 0.085, 0.5 * s, k % 3 ? face : edge);
     if (style === 1) for (let k = 0; k < 10; k++) spoke((Math.floor(k / 2) / 5) * Math.PI * 2 + (k % 2 ? 0.16 : -0.16), 0.3, 0.05, 0, face);
     if (style === 2) for (let k = 0; k < 16; k++) spoke((k / 16) * Math.PI * 2, 0.15, 0.03, k % 2 ? 0.12 : -0.12, face);
@@ -409,12 +514,17 @@ const rimGeometry = cached((style: number) => {
   return g.build();
 });
 
-let shadowMap: CanvasTexture | null = null, glowMap: CanvasTexture | null = null;
+let shadowMap: CanvasTexture | null = null, glowMap: CanvasTexture | null = null, beamMap: CanvasTexture | null = null;
+const beamTexture = () => canvasTexture(128, 256, (c) => {
+  c.fillStyle = '#000'; c.fillRect(0, 0, 128, 256); c.globalCompositeOperation = 'lighter';
+  for (const s of [-1, 1]) { const g = c.createLinearGradient(0, 256, 0, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.08, 'rgba(255,255,255,0.75)'); g.addColorStop(0.45, 'rgba(255,255,255,0.28)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.filter = 'blur(6px)'; c.fillStyle = g; c.beginPath(); c.moveTo(64 + s * 8, 256); c.lineTo(64 + s * 18, 256); c.lineTo(64 + s * 48, 12); c.lineTo(64 - s * 6, 12); c.fill(); }
+});
 const glowTexture = () => canvasTexture(128, 256, (c) => { c.fillStyle = '#000'; c.fillRect(0, 0, 128, 256); c.filter = 'blur(15px)'; c.fillStyle = '#fff'; c.fillRect(30, 34, 68, 188); c.filter = 'blur(9px)'; c.fillStyle = '#000'; c.fillRect(44, 58, 40, 140); });
 
 export interface CarParts {
   chassis: Group; // everything that leaves the ground: body and wheels
-  floor: Mesh[]; // shadow and neon glow, always on the road
+  floor: Mesh[]; // shadow, neon glow and headlight pool, always on the road
+  beams: Mesh;
   body: Group; // sprung mass
   wheels: Group[]; // steering pivots; child 0 spins
   brake: MeshBasicMaterial;
@@ -440,11 +550,15 @@ export function createCar(root: Group, id: CarId, livery: Livery, tune: Tune): C
   const body = new Group();
   body.add(new Mesh(g.body, paint), new Mesh(wing.paint, paint), new Mesh(g.trim, trim), new Mesh(wing.trim, trim), new Mesh(g.glass, glass), new Mesh(g.lights, lamp), new Mesh(g.brake, brake));
   if (wing.brake.attributes.position.count) body.add(new Mesh(wing.brake, brake));
+  // Lines of light take the neon colour, or a cool white without neon.
+  const glowing = new MeshBasicMaterial({ color: (NEON[tune.neon] ?? new Color(1.5, 1.8, 2.2)).clone().multiplyScalar(0.62) }), hoops = B.hard || tune.rims === 4;
+  for (const q of [g.lines, wing.lines]) if (q.attributes.position.count) body.add(new Mesh(q, glowing));
   const chassis = new Group(), floor: Mesh[] = [];
   root.add(chassis); chassis.add(body);
   const wheels = ([[-TRACK, B.front], [TRACK, B.front], [-TRACK, B.rear], [TRACK, B.rear]] as const).map(([x, z]) => {
     const pivot = new Group(), spin = new Group();
     spin.add(new Mesh(tyreGeometry(0), tyre), new Mesh(rims, rim), new Mesh(discGeometry(0), brakes));
+    if (hoops) spin.add(new Mesh(hoop(0), glowing));
     pivot.add(spin);
     pivot.position.set(x, R, z);
     chassis.add(pivot);
@@ -471,6 +585,11 @@ export function createCar(root: Group, id: CarId, livery: Livery, tune: Tune): C
     extra.push(tube); body.add(new Mesh(g.neon, tube));
     floorPlane(4.2, L * 1.45, new MeshBasicMaterial({ map: glowMap, color: neon.clone().multiplyScalar(0.55), blending: AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), 0.055, (B.z0 + B.z1) / 2);
   }
+  // Headlights on wet asphalt, only after dark.
+  beamMap ??= beamTexture();
+  floorPlane(6.4, 15, new MeshBasicMaterial({ ...GLOW, map: beamMap, color: new Color(0.3, 0.34, 0.42), polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -60 }), 0.06, B.z0 - 7.2);
+  const beams = floor[floor.length - 1];
+  extra.push(glowing);
   const shaded = [paint, trim, glass, tyre, rim, brakes];
-  return { chassis, floor, body, wheels, brake, flame, shaded, hood: B.hood, dispose() { map.dispose(); for (const p of planes) p.dispose(); for (const m of [...shaded, ...extra, brake, lamp, fire]) m.dispose(); } };
+  return { chassis, floor, beams, body, wheels, brake, flame, shaded, hood: B.hood, dispose() { map.dispose(); for (const p of planes) p.dispose(); for (const m of [...shaded, ...extra, brake, lamp, fire]) m.dispose(); } };
 }

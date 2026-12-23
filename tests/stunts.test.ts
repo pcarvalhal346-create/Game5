@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '../src/config/tuning';
 import { RaceManager } from '../src/race/RaceManager';
-import { RAMPS } from '../src/track/stunts';
+import { TRACKS } from '../src/track/layout';
 import { TrackPath } from '../src/track/TrackPath';
 import { Vehicle } from '../src/vehicle/Vehicle';
 
-const path = new TrackPath(), dt = 1 / 120;
-const moving = (s: number, lat: number, v: number) => { const c = new Vehicle(path); c.place(s, lat); c.vx = Math.sin(c.heading) * v; c.vz = -Math.cos(c.heading) * v; c.assist = 1; c.controls.throttle = 1; return c; };
+const path = new TrackPath(), city = new TrackPath(TRACKS.cidade), RAMPS = path.def.ramps, dt = 1 / 120;
+const moving = (s: number, lat: number, v: number, on = path) => { const c = new Vehicle(on); c.place(s, lat); c.vx = Math.sin(c.heading) * v; c.vz = -Math.cos(c.heading) * v; c.assist = 1; c.controls.throttle = 1; return c; };
 const push = (c: Vehicle, on: boolean, n = 6) => { for (let i = 0; i < n; i++) { c.controls.nitro = on; c.step(dt); } };
 const tap = (c: Vehicle) => { push(c, true); push(c, false); };
 
@@ -26,9 +26,9 @@ describe('nitro taps', () => {
 });
 
 describe('ramps', () => {
-  it.each(RAMPS.map((r, i) => [i, r] as const))('ramp %i throws the car and it lands on the road, at any speed', (_i, r) => {
-    for (const v of r.s === 1950 ? [30, 45, 55] : [30, 45, 60, 80]) { // the third follows a hairpin
-      const c = moving(r.s - 12, r.lat, v); let air = 0, hard = 0, steepest = 0;
+  it.each([path, city].flatMap((p) => p.def.ramps.map((r, i) => [p.def.id, i, r, p] as const)))('%s: ramp %i throws the car and it lands on the road, at any speed', (_t, _i, r, path) => {
+    for (const v of r.s === 1950 || r.s === 1316 ? [30, 45, 55] : [30, 45, 60, 80]) { // these follow a tight corner
+      const c = moving(r.s - 12, r.lat, v, path); let air = 0, hard = 0, steepest = 0;
       c.nitro = 1;
       for (let i = 0; i < 120 * 2.2; i++) { c.controls.nitro = v > 70 && i < 5; c.controls.throttle = v > 40 ? 1 : 0.5; c.step(dt); if (c.airborne) air += dt; if (c.impact > 6) hard++; c.impact = 0; steepest = Math.max(steepest, c.y - c.hit.y); }
       expect(c.airborne).toBe(false); expect(hard).toBe(0); expect(steepest).toBeLessThan(8);

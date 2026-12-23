@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '../src/config/tuning';
+import { TRACKS } from '../src/track/layout';
 import { newHit, TrackPath } from '../src/track/TrackPath';
 import { Vehicle } from '../src/vehicle/Vehicle';
 import { RaceManager } from '../src/race/RaceManager';
@@ -11,7 +12,7 @@ function run(car: Vehicle, seconds: number, each?: (t: number) => void) {
   for (let t = 0; t < seconds; t += dt) { each?.(t); car.step(dt); }
 }
 
-describe('track', () => {
+describe.each(Object.values(TRACKS).map((d) => [d.name, new TrackPath(d)] as const))('track %s', (_n, path) => {
   it('is a closed lap of about 3 km with even arc-length samples', () => {
     expect(path.length).toBeGreaterThan(2850);
     expect(path.length).toBeLessThan(3200);

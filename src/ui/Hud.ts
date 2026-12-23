@@ -25,8 +25,8 @@ export class Hud {
   private readonly cache: Record<string, string> = {};
   private readonly dial: CanvasRenderingContext2D;
   private readonly map: CanvasRenderingContext2D;
-  private readonly mapBase: HTMLCanvasElement;
-  private readonly project: (x: number, z: number) => [number, number];
+  private readonly mapBase = document.createElement('canvas');
+  private project!: (x: number, z: number) => [number, number];
   private messageUntil = 0;
   private lastDial = '';
 
@@ -44,23 +44,26 @@ export class Hud {
     stage.el.append(r);
     r.querySelectorAll<HTMLElement>('[data-k]').forEach((e) => (this.el[e.dataset.k!] = e));
     this.dial = r.querySelector<HTMLCanvasElement>('.dial')!.getContext('2d')!;
-    const mapEl = r.querySelector<HTMLCanvasElement>('.map')!;
-    this.map = mapEl.getContext('2d')!;
+    this.map = r.querySelector<HTMLCanvasElement>('.map')!.getContext('2d')!;
+    this.setTrack(path);
+  }
 
+  /** Draws the outline of another circuit on the map. */
+  setTrack(path: TrackPath) {
+    const night = path.def.city;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < path.n; i++) { x0 = Math.min(x0, path.x[i]); x1 = Math.max(x1, path.x[i]); z0 = Math.min(z0, path.z[i]); z1 = Math.max(z1, path.z[i]); }
-    const W = mapEl.width, H = mapEl.height, k = Math.min((W - 16) / (x1 - x0), (H - 16) / (z1 - z0));
+    const W = 150, H = 110, k = Math.min((W - 16) / (x1 - x0), (H - 16) / (z1 - z0));
     this.project = (x, z) => [W / 2 + (x - (x0 + x1) / 2) * k, H / 2 + (z - (z0 + z1) / 2) * k];
-    this.mapBase = document.createElement('canvas');
     this.mapBase.width = W; this.mapBase.height = H;
     const c = this.mapBase.getContext('2d')!;
-    for (const [w, color] of [[8, '#0b1b38'], [4, '#fff3d0']] as const) {
+    for (const [w, color] of [[8, night ? '#05060f' : '#0b1b38'], [4, night ? '#19e3ff' : '#fff3d0']] as const) {
       c.beginPath(); c.lineWidth = w; c.strokeStyle = color; c.lineJoin = 'round';
       for (let i = 0; i < path.n; i += 4) c.lineTo(...this.project(path.x[i], path.z[i]));
       c.closePath(); c.stroke();
     }
     const [sx, sy] = this.project(path.x[0], path.z[0]);
-    c.fillStyle = '#ff7a1f'; c.fillRect(sx - 6, sy - 1.5, 12, 3);
+    c.fillStyle = night ? '#ff2f7d' : '#ff7a1f'; c.fillRect(sx - 6, sy - 1.5, 12, 3);
   }
 
   private set(key: string, value: string) { if (this.cache[key] !== value) { this.cache[key] = value; this.el[key].textContent = value; } }

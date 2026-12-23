@@ -2,7 +2,7 @@ import { stage } from './stage';
 import type { Entrant } from '../race/RaceManager';
 import { formatTime } from './Hud';
 
-export type Setting = 'quality' | 'level' | 'sound' | 'steer';
+export type Setting = 'quality' | 'level' | 'sound' | 'steer' | 'track';
 export interface GarageView { name: string; text: string; stats: Array<[string, number]>; paints: string[]; paint: number; parts: Array<[string, string, string]> } // part id, name, choice
 export interface MenuHost {
   start(): void;
@@ -30,7 +30,8 @@ export class Menus {
       if (!b) return;
       host.click();
       const a = b.dataset.a!;
-      if (a === 'quality' || a === 'steer' || a === 'level' || a === 'sound') b.textContent = host.setting(a);
+      if (a === 'track') { b.textContent = host.setting(a); this.root.querySelectorAll('button').forEach((x) => (x.disabled = true)); }
+      else if (a === 'quality' || a === 'steer' || a === 'level' || a === 'sound') b.textContent = host.setting(a);
       else if (a === 'garage') this.garage();
       else if (a === 'workshop') this.workshop();
       else if (a === 'fit') { host.fit(b.dataset.p!); this.workshop(`[data-p=${b.dataset.p}]`); }
@@ -64,12 +65,12 @@ export class Menus {
       ${this.paints(g)}
       <nav>${this.button('garage', 'PRONTO', true)}</nav>`, focus);
   }
-  main(best: number, car: string) {
+  main(best: number, car: string, tag: string) {
     const h = this.host;
     this.open('main', `
       <h1><span>ATLANTIC</span><span>RUSH <em>’96</em></span></h1>
-      <p class="tag">Costa do Farol · 3 voltas · 4 pilotos</p>
-      <nav>${this.button('start', 'CORRER', true)}<button data-a="garage">CARRO: ${car}</button>${this.button('steer', h.label('steer'))}${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
+      <p class="tag">${tag} · 3 voltas · 4 pilotos</p>
+      <nav>${this.button('start', 'CORRER', true)}<button data-a="track" class="wide">${h.label('track')}</button><button data-a="garage">CARRO: ${car}</button>${this.button('steer', h.label('steer'))}${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
       <p class="rec">MELHOR VOLTA <b>${formatTime(best)}</b></p>
       <dl class="keys"><div><dt>W A S D / setas</dt><dd>conduzir</dd></div><div><dt>Espaço</dt><dd>drift · 2 toques: 360°</dd></div><div><dt>Shift ou N</dt><dd>nitro · 2.º toque na zona amarela</dd></div><div><dt>C</dt><dd>câmara</dd></div><div><dt>R</dt><dd>reposicionar</dd></div><div><dt>Esc</dt><dd>pausa</dd></div></dl>
       <p class="how">Toca no <b>NITRO</b> outra vez na zona amarela: nitro perfeito. Depósito cheio + 2 toques: onda de choque. 2 toques no <b>DRIFT</b>: 360°.</p>`);
@@ -78,10 +79,10 @@ export class Menus {
     const h = this.host;
     this.open('pause', `<h2>PAUSA</h2><nav>${this.button('resume', 'CONTINUAR', true)}${this.button('restart', 'RECOMEÇAR')}${this.button('steer', h.label('steer'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}${this.button('quit', 'MENU')}</nav>`);
   }
-  result(ranking: readonly Entrant[], player: Entrant, record: boolean, takedowns: number, stunts: number) {
+  result(ranking: readonly Entrant[], player: Entrant, record: boolean, takedowns: number, stunts: number, nears: number) {
     this.open('result', `<h2>${player.place === 1 ? 'VITÓRIA!' : `${player.place}.º LUGAR`}</h2>
       <table>${ranking.map((e) => `<tr class="${e.human ? 'me' : ''}"><td>${e.place}</td><td>${e.name}</td><td>${e.finishTime ? formatTime(e.finishTime) : 'em pista'}</td><td>${formatTime(e.bestLap)}</td></tr>`).join('')}</table>
-      <p class="rec">${record ? 'NOVO RECORDE DE VOLTA ' : 'A TUA MELHOR VOLTA '}<b>${formatTime(player.bestLap)}</b> · DERRUBES <b>${takedowns}</b> · ACROBACIAS <b>${stunts}</b></p>
+      <p class="rec">${record ? 'NOVO RECORDE DE VOLTA ' : 'A TUA MELHOR VOLTA '}<b>${formatTime(player.bestLap)}</b> · DERRUBES <b>${takedowns}</b> · ACROBACIAS <b>${stunts}</b>${nears ? ` · RAZIAS <b>${nears}</b>` : ''}</p>
       <nav>${this.button('restart', 'CORRER DE NOVO', true)}${this.button('quit', 'MENU')}</nav>`);
   }
   /** Gamepad / arrow navigation. */

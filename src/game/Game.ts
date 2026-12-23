@@ -8,37 +8,40 @@ import { Effects } from '../effects/Effects';
 import { RaceManager, type Level } from '../race/RaceManager';
 import { Mirror } from '../render/Mirror';
 import { LEVELS, Pipeline, type Quality } from '../render/Pipeline';
+import { TRACKS, type TrackId } from '../track/layout';
 import { TrackPath } from '../track/TrackPath';
 import { Hud } from '../ui/Hud';
 import { Menus, type Setting } from '../ui/Menus';
 import { TouchControls } from '../ui/TouchControls';
-import { PAINTS, RIVALS } from '../vehicle/CarModel';
+import { CITY_RIVALS, PAINTS, RIVALS } from '../vehicle/CarModel';
 import { CARS, carStats, PART_NAMES, STOCK, TUNING_PARTS, type CarId, type Part, type Tune } from '../vehicle/cars';
 import { CarView } from '../vehicle/CarView';
 import { Stunts } from '../world/Stunts';
+import { TrafficView } from '../world/TrafficView';
 import { World } from '../world/World';
 
 const SAVE = 'atlantic-rush-96';
-interface Save { best: number; quality: 'auto' | Quality; level: Level; sound: boolean; car: CarId; paint: number; tune: Tune; steer: 'manual' | 'auto' }
+interface Save { bests: Record<TrackId, number>; track: TrackId; quality: 'auto' | Quality; level: Level; sound: boolean; car: CarId; paint: number; tune: Tune; steer: 'manual' | 'auto' }
 const QUALITIES = ['auto', 'ultra', 'alta', 'media', 'baixa'] as const, RACE_LEVELS = ['facil', 'normal', 'dificil'] as const;
 const NAMES: Record<string, string> = { auto: 'AUTO', ultra: 'ULTRA', alta: 'ALTA', media: 'MÉDIA', baixa: 'BAIXA', facil: 'FÁCIL', normal: 'NORMAL', dificil: 'DIFÍCIL' };
 const next = <T>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length];
 
 /** Wires the systems together and owns the fixed-step loop and the screen flow. */
 export class Game {
-  readonly path = new TrackPath();
-  readonly race = new RaceManager(this.path);
+  path!: TrackPath;
+  race!: RaceManager;
   readonly renderer: WebGLRenderer;
-  readonly world: World;
-  readonly rig = new CameraRig(this.path);
+  world!: World;
+  readonly rig: CameraRig;
   readonly input = new Input();
   readonly audio = new AudioSystem();
-  readonly views: CarView[];
-  readonly hud = new Hud(this.path);
+  views: CarView[] = [];
+  readonly hud: Hud;
   readonly menus: Menus;
   private readonly touch: TouchControls;
   private readonly effects: Effects;
-  private readonly stunts: Stunts;
+  private stunts!: Stunts;
+  private traffic!: TrafficView;
   private slow = 0; // seconds of slow motion left
   private readonly pipeline: Pipeline;
   private readonly mirror: Mirror;
@@ -48,7 +51,7 @@ export class Game {
   private late = 0;
   private lateFrames = 0;
   private slowRuns = 0;
-  private readonly save: Save = { best: 0, quality: 'auto', level: 'normal', sound: true, car: 'vaga', paint: 0, tune: { ...STOCK }, steer: 'manual' };
+  private readonly save: Save = { bests: { costa: 0, cidade: 0 }, track: 'costa', quality: 'auto', level: 'normal', sound: true, car: 'vaga', paint: 0, tune: { ...STOCK }, steer: 'manual' };
   paused = false;
   time = 0;
   private acc = 0;
@@ -62,14 +65,13 @@ export class Game {
     this.load();
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV || location.search.includes('test');
-    this.world = new World(this.path, this.renderer);
+    this.path = new TrackPath(TRACKS[this.save.track]);
+    this.rig = new CameraRig(this.path);
+    this.hud = new Hud(this.path);
+    this.effects = new Effects(TUNING.race.opponents + 1);
+    this.build();
     this.pipeline = new Pipeline(this.renderer, this.world.scene, this.rig.camera);
     this.mirror = new Mirror(this.renderer, this.world.scene);
-    this.views = this.race.cars.map((c, i) => (i ? new CarView(c, ...RIVALS[i - 1], this.path) : new CarView(c, this.save.car, PAINTS[this.save.paint], this.save.tune, this.path)));
-    this.race.player.car.fit(this.spec);
-    this.effects = new Effects(this.race.cars.length);
-    this.stunts = new Stunts(this.path, this.race.bottles);
-    this.world.scene.add(this.stunts.group, this.effects.group, ...this.views.map((v) => v.root));
 
     this.touch = new TouchControls(this.input);
     this.corner('pause', 'Pausa', '❚❚');
@@ -82,6 +84,7 @@ export class Game {
         const s = this.save;
         if (n === 'sound') { s.sound = !s.sound; this.audio.setVolume(s.sound ? 0.8 : 0); }
         else if (n === 'steer') { s.steer = s.steer === 'auto' ? 'manual' : 'auto'; this.race.guided = s.steer === 'auto'; }
+        else if (n === 'track') { s.track = next(Object.keys(TRACKS) as TrackId[], s.track); this.travel(); }
         else if (n === 'level') this.race.level = s.level = next(RACE_LEVELS, s.level);
         else { s.quality = next(QUALITIES, s.quality); if (s.quality !== 'auto') this.quality = s.quality; this.scale = 1; this.resize(); }
         this.store();
@@ -113,30 +116,79 @@ export class Game {
     window.addEventListener('resize', () => this.resize());
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.setPaused(true); });
 
+    if (this.save.quality !== 'auto') this.quality = this.save.quality;
+    this.resize();
+    this.toMenu();
+    this.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  /** Makes the world, the rules and the cars for the current path. */
+  private build() {
+    const old = this.world;
+    this.race = new RaceManager(this.path);
+    this.race.level = this.save.level; this.race.guided = this.save.steer === 'auto';
+    this.race.player.car.fit(this.spec);
+    this.listen();
+    this.world = new World(this.path, this.renderer);
+    for (const v of this.views) v.parts.dispose();
+    this.views = this.race.cars.map((c, i) => (i ? new CarView(c, ...(this.path.def.city ? CITY_RIVALS : RIVALS)[i - 1], this.path) : new CarView(c, this.save.car, PAINTS[this.save.paint], this.save.tune, this.path)));
+    this.stunts?.dispose();
+    this.stunts = new Stunts(this.path, this.race.bottles);
+    this.traffic?.dispose();
+    this.traffic = new TrafficView(this.path, this.race.traffic);
+    this.world.scene.add(this.stunts.group, this.traffic.group, this.effects.group, ...this.views.map((v) => v.root));
+    this.unseen = null;
+    old?.dispose();
+    document.body.classList.toggle('night', this.path.def.city);
+  }
+  /** Moves to the track chosen in the menu, after the label has had time to paint. */
+  private travel() {
+    if (this.travelling) return;
+    this.travelling = true;
+    document.body.classList.add('loading');
+    setTimeout(() => {
+      this.path = new TrackPath(TRACKS[this.save.track]);
+      this.build();
+      this.rig.path = this.path; this.hud.setTrack(this.path);
+      this.pipeline.scene = this.mirror.scene = this.world.scene; this.mirror.refresh();
+      this.late = this.lateFrames = this.slowRuns = 0; this.last = performance.now();
+      this.travelling = false;
+      document.body.classList.remove('loading');
+      this.resize();
+      this.toMenu();
+    }, 60);
+  }
+  private travelling = false;
+
+  private listen() {
     this.race.events = {
       onCount: (n) => { this.audio.count(n === 0); this.hud.message(n ? String(n) : 'VAI!', n ? 0.8 : 1.1, this.time, n ? 'count' : 'go'); },
       onCheckpoint: (e) => { if (e.human && e.checkpoint % 2) this.audio.checkpoint(); },
       onOvertake: (e) => { if (e.human) { this.audio.overtake(); this.hud.bonus('ULTRAPASSAGEM · +NITRO', this.time); } },
       onTakedown: (_e, o) => {
-        this.audio.takedown(); this.rig.bump(9); this.slow = TUNING.stunt.slowTime;
+        this.audio.takedown(); this.rig.bump(9); this.rig.watch(o.car); this.slow = TUNING.stunt.slowTime;
         this.effects.sparks(o.car.x, o.car.y + 0.4, o.car.z, 16); this.effects.sparks(o.car.x, o.car.y + 0.4, o.car.z, 16);
         this.hud.bonus(`DERRUBE! ${o.name} FORA`, this.time, 'hot');
       },
+      onSweep: (e, v, nitro) => {
+        const c = e.car;
+        this.effects.sparks(c.x + Math.sin(c.heading) * 2.4, c.y + 0.5, c.z - Math.cos(c.heading) * 2.4, 16);
+        if (!e.human) return;
+        this.audio.takedown(); this.rig.bump(nitro ? 6 : 9);
+        this.hud.bonus(nitro ? `${['TÁXI', 'CARRINHA', 'CAMIÃO'][v.kind]} PELO AR · +NITRO` : 'BATESTE NO TRÂNSITO', this.time, nitro ? 'hot' : 'bad');
+      },
+      onNear: () => { this.audio.near(); this.hud.bonus('POR UM TRIZ! · +NITRO', this.time); },
       onBottle: (e) => { if (e.human && this.race.phase !== 'attract') this.audio.bottle(); },
       onLap: (e, _t, best) => {
         if (!e.human) return;
-        if (this.save.best === 0 || e.lastLap < this.save.best) { this.save.best = e.lastLap; this.record = true; this.store(); }
+        const old = this.save.bests[this.save.track];
+        if (!old || e.lastLap < old) { this.save.bests[this.save.track] = e.lastLap; this.record = true; this.store(); }
         if (e.lap >= TUNING.race.laps) return;
         this.audio.lap(best);
         this.hud.message(e.lap === TUNING.race.laps - 1 ? 'ÚLTIMA VOLTA' : best && e.lap > 1 ? 'MELHOR VOLTA' : `VOLTA ${e.lap + 1}`, 2, this.time, 'info');
       },
       onFinish: (e) => { if (e.human) { this.audio.finish(); this.hud.message(e.place === 1 ? 'VITÓRIA!' : 'META!', 3, this.time, 'go'); this.finishAt = this.time; this.resultAt = this.time + 3.2; } },
     };
-    this.race.level = this.save.level; this.race.guided = this.save.steer === 'auto';
-    if (this.save.quality !== 'auto') this.quality = this.save.quality;
-    this.resize();
-    this.toMenu();
-    this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
   private corner(action: Action, title: string, icon: string) {
@@ -147,9 +199,9 @@ export class Game {
   }
   private get showroom() { return this.menus?.screen === 'garage' || this.menus?.screen === 'workshop'; }
   private get spec() { return CARS.find((c) => c.id === this.save.car)!; }
-  private label(n: Setting) { return n === 'steer' ? `CONDUÇÃO: ${this.save.steer === 'auto' ? 'AUTOMÁTICA' : 'MANUAL'}` : n === 'quality' ? `GRÁFICOS: ${NAMES[this.save.quality]}` : n === 'level' ? `RIVAIS: ${NAMES[this.save.level]}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
+  private label(n: Setting) { return n === 'track' ? `PISTA: ${TRACKS[this.save.track].name}` : n === 'steer' ? `CONDUÇÃO: ${this.save.steer === 'auto' ? 'AUTOMÁTICA' : 'MANUAL'}` : n === 'quality' ? `GRÁFICOS: ${NAMES[this.save.quality]}` : n === 'level' ? `RIVAIS: ${NAMES[this.save.level]}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
   private load() {
-    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.best = s.best; if (s.steer === 'auto') this.save.steer = 'auto'; if (typeof s.sound === 'boolean') this.save.sound = s.sound; if (QUALITIES.includes(s.quality)) this.save.quality = s.quality; if (RACE_LEVELS.includes(s.level)) this.save.level = s.level; if (CARS.some((c) => c.id === s.car)) this.save.car = s.car; if (PAINTS[s.paint]) this.save.paint = s.paint; for (const k of Object.keys(STOCK) as Part[]) if (TUNING_PARTS[k][s.tune?.[k]]) this.save.tune[k] = s.tune[k]; } catch { /* private mode or damaged save: defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.bests.costa = s.best; for (const k of Object.keys(TRACKS) as TrackId[]) if (Number.isFinite(s.bests?.[k])) this.save.bests[k] = s.bests[k]; if (TRACKS[s.track as TrackId]) this.save.track = s.track; if (s.steer === 'auto') this.save.steer = 'auto'; if (typeof s.sound === 'boolean') this.save.sound = s.sound; if (QUALITIES.includes(s.quality)) this.save.quality = s.quality; if (RACE_LEVELS.includes(s.level)) this.save.level = s.level; if (CARS.some((c) => c.id === s.car)) this.save.car = s.car; if (PAINTS[s.paint]) this.save.paint = s.paint; for (const k of Object.keys(STOCK) as Part[]) if (TUNING_PARTS[k][s.tune?.[k]]) this.save.tune[k] = s.tune[k]; } catch { /* private mode or damaged save: defaults */ }
   }
   private store() { try { localStorage.setItem(SAVE, JSON.stringify(this.save)); } catch { /* storage unavailable */ } }
 
@@ -174,6 +226,7 @@ export class Game {
     document.body.classList.toggle('racing', !v);
   }
   start() {
+    if (this.travelling) return;
     this.goFullscreen();
     this.fresh();
     this.race.start();
@@ -193,7 +246,7 @@ export class Game {
     this.race.attract();
     this.rig.frameRight(true);
     this.hud.show(false);
-    this.menus.main(this.save.best, this.spec.name);
+    this.menus.main(this.save.bests[this.save.track], this.spec.name, this.path.def.tag);
     document.body.classList.remove('racing');
   }
   private fresh() {
@@ -259,16 +312,18 @@ export class Game {
       const attract = race.phase === 'attract', done = race.phase === 'finished';
       this.rig.update(dt, this.views[0], this.time, attract ? (this.orbit += dt * (this.showroom ? 0.45 : 0.13)) : done ? 0.001 + (this.time - this.finishAt) * 0.4 : 0);
       this.stunts.update(this.time, race.bottles);
-      this.world.update(this.time, this.views[0].position, this.views[0].heading);
+      this.traffic.update(alpha, this.time);
+      this.world.update(this.time, { position: this.views[0].position, heading: this.views[0].heading, index: player.hit.index, vx: player.vx, vz: player.vz });
       this.audio.update(player, attract ? 0.12 : done ? 0.5 : 1, this.path.tunnel[player.hit.index] === 1);
       if (!attract) this.hud.update(race, this.time);
       if (this.resultAt && this.time > this.resultAt) {
         this.resultAt = 0;
         this.hud.show(false);
         document.body.classList.remove('racing');
-        this.menus.result(race.ranking, race.player, this.record, race.takedowns, race.stunts);
+        this.menus.result(race.ranking, race.player, this.record, race.takedowns, race.stunts, race.nears);
       }
     }
+    if (this.travelling) return;
     if (!this.paused) this.reflect();
     this.pipeline.render(this.race.phase === 'racing' ? Math.max(0, Math.min(1.1, player.speed / 68) - 0.35) + player.boost * (0.35 + player.stage * 0.2) : 0, player.stage === 2 ? player.boost : 0);
   }

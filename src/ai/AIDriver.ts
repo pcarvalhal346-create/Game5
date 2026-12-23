@@ -1,6 +1,7 @@
 import { TUNING } from '../config/tuning';
 import { clamp, damp, mod, wrapAngle } from '../core/math';
 import type { TrackPath } from '../track/TrackPath';
+import type { Obstacle } from '../race/Traffic';
 import type { Vehicle } from '../vehicle/Vehicle';
 import type { RacingLine } from './RacingLine';
 
@@ -11,13 +12,15 @@ const V = TUNING.vehicle;
 export class AIDriver {
   private pass = 0; // lateral shift used to overtake
   private stuck = 0;
+  /** Lateral position to lean toward for a moment (a rival attacking the player). */
+  lunge: number | null = null;
   private readonly target = { x: 0, y: 0, z: 0 };
   /** Set when the car has been stopped too long; the race manager repositions it. */
   needsReset = false;
 
   constructor(readonly car: Vehicle, private path: TrackPath, private line: RacingLine, public skill: number) {}
 
-  reset() { this.pass = 0; this.stuck = 0; this.needsReset = false; }
+  reset() { this.pass = 0; this.stuck = 0; this.needsReset = false; this.lunge = null; }
 
   /** Steering that follows the racing line, moved sideways by `shift` metres. */
   aim(shift: number) {
@@ -33,7 +36,7 @@ export class AIDriver {
   }
 
   /** @param pace speed multiplier from the race manager (light rubber-banding) */
-  update(dt: number, cars: readonly Vehicle[], pace: number) {
+  update(dt: number, cars: readonly Vehicle[], pace: number, traffic: readonly Obstacle[] = []) {
     const { car, path } = this;
     const L = path.length;
     const idx = car.hit.index;
@@ -55,6 +58,21 @@ export class AIDriver {
       want = clamp(lat, -room, room) - lineLat;
       if (gap > 4 && gap < 9 && Math.abs(car.hit.lat - o.hit.lat) < 1.9) slow = o.forward + 1;
     }
+    // Traffic is much slower, so it is seen from further away and by where the line will be.
+    let nearest = Infinity;
+    for (const o of traffic) {
+      const gap = mod(o.hit.s - car.hit.s + L / 2, L) - L / 2, reach = 12 + Math.max(0, v - o.forward) * TUNING.traffic.brakeRange;
+      if (o.wreck > 0 || gap < -6 || gap > reach || gap > nearest) continue;
+      const there = this.line.offset[path.indexAt(o.hit.s)], room = TUNING.track.halfWidth - 1.6, plan = there + this.pass;
+      nearest = gap;
+      if (Math.abs(there - o.hit.lat) > 3.6 && Math.abs(plan - o.hit.lat) > 3.4) continue;
+      const side = Math.abs(car.hit.lat - o.hit.lat) > 0.8 ? Math.sign(car.hit.lat - o.hit.lat) : o.hit.lat > 0 ? -1 : 1;
+      let lat = o.hit.lat + side * 3.5;
+      if (Math.abs(lat) > room) lat = o.hit.lat - side * 3.5;
+      want = clamp(lat, -room, room) - there || 0.01;
+      if (gap > 5 && gap < 16 && Math.abs(car.hit.lat - o.hit.lat) < 2) slow = Math.min(slow, o.forward + gap * 1.2);
+    }
+    if (this.lunge !== null && nearest > 40) want = this.lunge - lineLat;
     this.pass = damp(this.pass, want, want ? 2.6 : 1.1, dt);
 
     const c = car.controls;

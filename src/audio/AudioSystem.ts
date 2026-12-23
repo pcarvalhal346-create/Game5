@@ -116,6 +116,7 @@ export class AudioSystem {
   stage(shock: boolean) { this.ignite(); (shock ? [220, 440, 880, 1760] : [880, 1320, 1760]).forEach((f, i) => this.tone(f, f * (shock ? 1.5 : 1), shock ? 0.4 : 0.16, 0.11, 'sawtooth', i * 0.05)); }
   bottle() { this.tone(740, 1480, 0.14, 0.1, 'sine'); this.burst(5200, 2, 0.18, 0.1); }
   takedown() { this.burst(240, 0.6, 0.9, 1, 'lowpass'); this.burst(3100, 1.2, 0.5, 0.4); this.tone(110, 32, 0.8, 0.6, 'sine'); }
+  near() { this.burst(1300, 0.9, 0.35, 0.4); this.tone(520, 1040, 0.1, 0.07, 'triangle'); }
   whoosh() { this.burst(900, 0.7, 0.5, 0.3); }
   overtake() { this.tone(660, 990, 0.12, 0.09, 'triangle'); this.tone(990, 1480, 0.16, 0.08, 'triangle', 0.09); }
   shift() { this.burst(1700, 1.4, 0.07, 0.16); this.tone(130, 70, 0.08, 0.16, 'square'); }

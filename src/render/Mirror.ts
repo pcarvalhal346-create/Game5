@@ -1,23 +1,25 @@
 import { CubeCamera, HalfFloatType, LinearFilter, WebGLCubeRenderTarget, type CubeTexture, type Material, type Object3D, type PerspectiveCamera, type Scene, type Vector3, type WebGLRenderer } from 'three';
+import { patch } from './materials';
 
 /** What paint and glass see: the world around the player, one cube face per frame. */
 export const live: { map: { value: CubeTexture | null }; on: { value: number } } = { map: { value: null }, on: { value: 0 } };
 
 /** Swaps the fixed sky in a material's polished layer for the live surroundings. */
 export function reflectLive(m: Material, layer: 'clearcoatRadiance' | 'radiance') {
-  m.onBeforeCompile = (s) => {
+  return patch(m, 'live' + layer, (s) => {
     s.uniforms.uLive = live.map; s.uniforms.uLiveOn = live.on;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform samplerCube uLive; uniform float uLiveOn;').replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       if(uLiveOn>.5){ vec3 lr=transformDirectionByInverseViewMatrix(reflect(-geometryViewDir,${layer === 'radiance' ? 'geometryNormal' : 'geometryClearcoatNormal'}),viewMatrix); ${layer}=min(textureLod(uLive,lr,0.).rgb,vec3(7.)); }`);
-  };
-  return m;
+  });
 }
 
 export class Mirror {
   private target: WebGLCubeRenderTarget | null = null;
   private cube: CubeCamera | null = null;
   private face = 0;
-  constructor(private renderer: WebGLRenderer, private scene: Scene) {}
+  constructor(private renderer: WebGLRenderer, public scene: Scene) {}
+  /** Fills every side at the next update (new surroundings). */
+  refresh() { this.face = -6; }
   setSize(size: number) {
     if ((this.target?.width ?? 0) === size) return;
     this.target?.dispose();

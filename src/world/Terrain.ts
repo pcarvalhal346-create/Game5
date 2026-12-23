@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, Mesh, RedFormat, type Material } from 'three';
 import { clamp, fbm, lerp, noise2, smoothstep } from '../core/math';
 import type { TrackPath } from '../track/TrackPath';
+import * as T from './textures';
 
 const CELL = 10;
 const X0 = -330, Z0 = -1050, NX = 186, NZ = 176;
@@ -59,7 +60,7 @@ export class Terrain {
     const d = new Uint8Array(NX * NZ);
     for (let i = 0; i < d.length; i++) d[i] = clamp((this.h[i] + 14) / 16, 0, 1) * 255;
     const t = new DataTexture(d, NX, NZ, RedFormat);
-    t.unpackAlignment = 1; t.minFilter = t.magFilter = LinearFilter; t.needsUpdate = true;
+    T.made.push(t); t.unpackAlignment = 1; t.minFilter = t.magFilter = LinearFilter; t.needsUpdate = true;
     return { texture: t, bounds: [X0 - CELL / 2, Z0 - CELL / 2, NX * CELL, NZ * CELL] as const };
   }
 
