@@ -3,7 +3,7 @@ import { TUNING } from '../config/tuning';
 import type { Vehicle } from '../vehicle/Vehicle';
 
 const MAX = 360, MARKS = 720;
-const SMOKE = new Color('#f4f4f4'), DUST = new Color('#d9bd86'), CHIPS = new Color('#6fae45'), SPARK = new Color('#ffc94a');
+const SMOKE = new Color('#d8d3cd'), DUST = new Color('#c4a67a'), CHIPS = new Color('#8d8a55'), SPARK = new Color(14, 7, 2);
 
 /** Fixed-size pools: tyre smoke, dust, sparks and skid marks. Nothing is allocated while racing. */
 export class Effects {
@@ -31,8 +31,8 @@ export class Effects {
     this.points = new Points(g, new ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { scale: { value: 400 } },
       vertexShader: 'attribute vec3 color; attribute vec2 look; varying vec3 vC; varying float vA; uniform float scale; void main(){ vC=color; vA=look.y; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=min(look.x*scale/max(.1,-m.z),scale*.8); }',
-      // Blocky puffs: quantised disc instead of a soft sprite.
-      fragmentShader: 'varying vec3 vC; varying float vA; void main(){ vec2 p=(floor(gl_PointCoord*8.)+.5)/8.-.5; if(dot(p,p)>.22||vA<=0.) discard; gl_FragColor=vec4(vC,vA*(1.-dot(p,p)*2.2));\n#include <colorspace_fragment>\n}',
+      // Soft puffs, brighter on the sunlit side.
+      fragmentShader: 'varying vec3 vC; varying float vA; void main(){ vec2 p=gl_PointCoord-.5; float d=dot(p,p)*4.; if(d>1.||vA<=0.) discard; float a=vA>=1.?1.-d:vA*(1.-d)*(1.-d); gl_FragColor=vec4(vC*(.85-.5*p.y-.25*p.x),a);\n#include <colorspace_fragment>\n}',
     }));
     this.points.frustumCulled = false;
     const m = new BufferGeometry();
@@ -63,7 +63,7 @@ export class Effects {
   }
 
   sparks(x: number, y: number, z: number, strength: number) {
-    for (let k = 0, n = Math.min(16, 3 + strength); k < n; k++) this.spawn(x, y + 0.5, z, (Math.random() - 0.5) * 9, 1.5 + Math.random() * 4, (Math.random() - 0.5) * 9, 0.25 + Math.random() * 0.35, 0.13, SPARK, true);
+    for (let k = 0, n = Math.min(16, 3 + strength); k < n; k++) this.spawn(x, y + 0.5, z, (Math.random() - 0.5) * 9, 1.5 + Math.random() * 4, (Math.random() - 0.5) * 9, 0.25 + Math.random() * 0.35, 0.09, SPARK, true);
   }
 
   car(index: number, car: Vehicle, dt: number) {
@@ -76,7 +76,7 @@ export class Effects {
       this.emit[index]--;
       const s = Math.random() < 0.5 ? -1 : 1;
       const x = car.x - sin * 1.35 + cos * s * 0.8, z = car.z + cos * 1.35 + sin * s * 0.8;
-      this.spawn(x, car.y + 0.15, z, car.vx * 0.22 + (Math.random() - 0.5) * 2, 0.7 + Math.random() * 1.3, car.vz * 0.22 + (Math.random() - 0.5) * 2, loose ? 0.55 : 0.8, loose ? 0.75 : 1.05, loose ? (surface === 'grass' ? CHIPS : DUST) : SMOKE, false);
+      this.spawn(x, car.y + 0.15, z, car.vx * 0.22 + (Math.random() - 0.5) * 2, 0.7 + Math.random() * 1.3, car.vz * 0.22 + (Math.random() - 0.5) * 2, loose ? 0.55 : 0.8, (loose ? 0.8 : 1) * (0.7 + Math.random() * 0.8), loose ? (surface === 'grass' ? CHIPS : DUST) : SMOKE, false);
     }
     // Skid marks: one quad per ~0.6 m travelled.
     for (let w = 0; w < 2; w++) {
@@ -107,7 +107,7 @@ export class Effects {
       if (this.heavy[i]) this.vel[i * 3 + 1] -= 14 * dt;
       for (let k = 0; k < 3; k++) this.pos[i * 3 + k] += this.vel[i * 3 + k] * dt;
       this.look[i * 2] = this.size[i] * (this.heavy[i] ? 1 : 1 + (1 - t) * 1.9);
-      this.look[i * 2 + 1] = this.heavy[i] ? 1 : t * 0.5;
+      this.look[i * 2 + 1] = this.heavy[i] ? 1 : t * 0.2;
     }
     const a = this.points.geometry.attributes;
     a.position.needsUpdate = a.color.needsUpdate = a.look.needsUpdate = true;

@@ -17,7 +17,6 @@ export class CameraRig {
   private dist: number = C.distance;
   private fov: number = C.fov;
   private shake = 0;
-  private hint = -1;
   private snapNext = true;
   private readonly look = new Vector3();
   private readonly offset = new Vector3();
@@ -58,8 +57,7 @@ export class CameraRig {
       const s = Math.sin(this.yaw), c = -Math.cos(this.yaw);
       let x = p.x - s * this.dist, z = p.z - c * this.dist;
       // Stay between the barriers so the view never ends up inside a wall or hill.
-      const h = this.path.query(x, z, this.hint < 0 || this.snapNext ? -1 : this.hint, this.hit);
-      this.hint = h.index;
+      const h = this.path.query(x, z, car.hit.index, this.hit); // the car is always close by
       const over = clamp(h.lat, -h.wallL + 0.5, h.wallR - 0.5) - h.lat;
       x += Math.cos(h.heading) * over; z += Math.sin(h.heading) * over;
       cam.position.set(x, Math.max(this.y + C.height, h.y + 1), z);

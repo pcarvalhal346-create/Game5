@@ -1,12 +1,12 @@
-import { BufferAttribute, BufferGeometry, Color, Mesh, MeshLambertMaterial, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, Mesh, RedFormat, type Material } from 'three';
 import { clamp, fbm, lerp, noise2, smoothstep } from '../core/math';
 import type { TrackPath } from '../track/TrackPath';
 
 const CELL = 10;
 const X0 = -330, Z0 = -1050, NX = 186, NZ = 176;
 
-const GRASS = new Color('#57a93e'), GRASS2 = new Color('#86bd4a'), PINE = new Color('#3d8a3b');
-const ROCK = new Color('#b98a5e'), ROCK2 = new Color('#94694a'), SAND = new Color('#ecd59b'), HIGH = new Color('#8d8fa6');
+const GRASS = new Color('#66803a'), GRASS2 = new Color('#8f9448'), PINE = new Color('#46672f');
+const ROCK = new Color('#a98a6b'), ROCK2 = new Color('#80695a'), SAND = new Color('#dcc598'), HIGH = new Color('#8b8478');
 const tmp = new Color();
 
 /** Shared by the terrain and the hills built over the tunnels. */
@@ -26,7 +26,7 @@ export class Terrain {
   private readonly h = new Float32Array(NX * NZ);
   private readonly coarse: number[] = [];
 
-  constructor(private path: TrackPath, grain: Texture) {
+  constructor(private path: TrackPath, material: Material) {
     for (let i = 0; i < path.n; i += 24) this.coarse.push(i);
     const pos = new Float32Array(NX * NZ * 3), col = new Float32Array(NX * NZ * 3), uv = new Float32Array(NX * NZ * 2);
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) this.h[j * NX + i] = this.compute(X0 + i * CELL, Z0 + j * CELL);
@@ -51,7 +51,16 @@ export class Terrain {
     g.setAttribute('uv', new BufferAttribute(uv, 2));
     g.setIndex(new BufferAttribute(index.slice(0, q), 1));
     g.computeVertexNormals();
-    this.mesh = new Mesh(g, new MeshLambertMaterial({ map: grain, vertexColors: true, flatShading: true }));
+    this.mesh = new Mesh(g, material);
+  }
+
+  /** Sea floor height for the water shader: red 0..1 maps to -14..2 m. */
+  depthMap() {
+    const d = new Uint8Array(NX * NZ);
+    for (let i = 0; i < d.length; i++) d[i] = clamp((this.h[i] + 14) / 16, 0, 1) * 255;
+    const t = new DataTexture(d, NX, NZ, RedFormat);
+    t.unpackAlignment = 1; t.minFilter = t.magFilter = LinearFilter; t.needsUpdate = true;
+    return { texture: t, bounds: [X0 - CELL / 2, Z0 - CELL / 2, NX * CELL, NZ * CELL] as const };
   }
 
   /** Exact height of the rendered triangles. */

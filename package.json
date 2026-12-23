@@ -10,6 +10,7 @@
     "build:artifact": "vite build --mode artifact",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:play": "node scripts/play.mjs",
     "test:e2e": "node scripts/smoke.mjs"
   },
   "dependencies": {

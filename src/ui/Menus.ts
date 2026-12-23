@@ -1,13 +1,14 @@
 import type { Entrant } from '../race/RaceManager';
 import { formatTime } from './Hud';
 
+export type Setting = 'quality' | 'level' | 'sound';
 export interface MenuHost {
   start(): void;
   resume(): void;
   restart(): void;
   quit(): void;
-  setting(name: 'retro' | 'sound'): string; // toggles and returns the new label
-  label(name: 'retro' | 'sound'): string;
+  setting(name: Setting): string; // toggles and returns the new label
+  label(name: Setting): string;
   click(): void;
 }
 type Screen = 'main' | 'pause' | 'result' | 'none';
@@ -24,7 +25,7 @@ export class Menus {
       if (!b) return;
       host.click();
       const a = b.dataset.a!;
-      if (a === 'retro' || a === 'sound') b.textContent = host.setting(a);
+      if (a === 'quality' || a === 'level' || a === 'sound') b.textContent = host.setting(a);
       else (host[a as 'start'] as () => void)();
     });
   }
@@ -42,14 +43,14 @@ export class Menus {
     this.open('main', `
       <h1><span>ATLANTIC</span><span>RUSH <em>’96</em></span></h1>
       <p class="tag">Costa do Farol · 3 voltas · 4 pilotos</p>
-      <nav>${this.button('start', 'CORRER', true)}${this.button('retro', h.label('retro'))}${this.button('sound', h.label('sound'))}</nav>
+      <nav>${this.button('start', 'CORRER', true)}${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
       <p class="rec">MELHOR VOLTA <b>${formatTime(best)}</b></p>
       <dl class="keys"><div><dt>W A S D / setas</dt><dd>conduzir</dd></div><div><dt>Espaço</dt><dd>travão de mão / drift</dd></div><div><dt>C</dt><dd>câmara</dd></div><div><dt>R</dt><dd>reposicionar</dd></div><div><dt>Esc</dt><dd>pausa</dd></div></dl>
       <p class="how">Vira e carrega em <b>DRIFT</b>. Contravira para sair da derrapagem.</p><p class="turn">Roda o telemóvel: joga-se melhor deitado.</p>`);
   }
   pause() {
     const h = this.host;
-    this.open('pause', `<h2>PAUSA</h2><nav>${this.button('resume', 'CONTINUAR', true)}${this.button('restart', 'RECOMEÇAR')}${this.button('retro', h.label('retro'))}${this.button('sound', h.label('sound'))}${this.button('quit', 'MENU')}</nav>`);
+    this.open('pause', `<h2>PAUSA</h2><nav>${this.button('resume', 'CONTINUAR', true)}${this.button('restart', 'RECOMEÇAR')}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}${this.button('quit', 'MENU')}</nav>`);
   }
   result(ranking: readonly Entrant[], player: Entrant, record: boolean) {
     this.open('result', `<h2>${player.place === 1 ? 'VITÓRIA!' : `${player.place}.º LUGAR`}</h2>

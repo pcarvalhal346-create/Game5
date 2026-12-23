@@ -25,6 +25,12 @@ export const TUNING = {
     minTurnRadius: 7.5,
     steerIn: 5.5, // keyboard steering smoothing (1/s)
     steerOut: 8,
+    steerCalm: 0.5, // share of the steering speed left at top speed
+    // Driving help for people (rivals drive without it)
+    assistSettle: 1.8, // 1/s, lines the car up with the road when the wheel is released
+    assistBend: 0.65, // share of the road's own curvature steered automatically
+    assistEdge: 1.1, // rad/s, strongest nudge away from a barrier
+    assistEdgeZone: 3.2, // metres from the barrier where the nudge starts
     yawResponse: 9,
     brakeTurnIn: 0.14, // weight on the nose sharpens the turn-in
     throttlePush: 0.05,
@@ -74,6 +80,7 @@ export const TUNING = {
     passDistance: 26,
     passOffset: 3.1,
     skills: [0.985, 0.955, 0.925],
+    levels: { facil: 0.82, normal: 0.9, dificil: 0.99 }, // pace of the whole field
     rubberRange: 160,
     rubberAhead: 0.07, // leader slows a little…
     rubberBehind: 0.045, // …and stragglers find some pace

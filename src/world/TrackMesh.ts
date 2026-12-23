@@ -1,9 +1,10 @@
 import {
-  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, type Material,
+  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector2, Vector3, type Material,
 } from 'three';
 import { TUNING } from '../config/tuning';
 import { GeoBuilder, type P3 } from '../core/GeoBuilder';
 import { mod, noise2 } from '../core/math';
+import { pbr, plain } from '../render/materials';
 import type { TrackPath } from '../track/TrackPath';
 import { groundColor, type Terrain } from './Terrain';
 import * as T from './textures';
@@ -21,45 +22,46 @@ interface RibbonOptions {
 /** Everything attached to the road: surface, verges, barriers, tunnels, bridge, signs. */
 export class TrackMesh {
   readonly group = new Group();
-  constructor(private path: TrackPath, private terrain: Terrain, grain: ReturnType<typeof T.grainTexture>) {
+  constructor(private path: TrackPath, private terrain: Terrain, land: Material) {
     const p = path;
-    const lambert = (map: ReturnType<typeof T.grainTexture> | null, extra = {}) => new MeshLambertMaterial({ map, vertexColors: true, side: FrontSide, ...extra });
     const inTunnel = (i: number) => p.tunnel[i] === 1, onBridge = (i: number) => p.bridge[i] === 1;
     const shade = (i: number, _x: number, _y: number, _z: number, out: Color) => {
       let dark = 0;
       for (const d of [-6, -3, 0, 3, 6]) dark += p.tunnel[mod(i + d, p.n)] / 5;
-      out.setScalar(1 - dark * 0.42);
+      // Pools of lamp light on the tunnel floor.
+      const lamp = 0.5 + 0.5 * Math.cos((i / 7) * Math.PI * 2);
+      out.setRGB(1 - dark * (0.62 - lamp * 0.2), 1 - dark * (0.68 - lamp * 0.18), 1 - dark * (0.76 - lamp * 0.14));
     };
 
     // Asphalt across the full width inside tunnels and on the bridge.
     const y = (i: number, lat: number, up = 0): readonly [number, number] => [lat, p.crossHeight(i, lat) + up];
-    this.add(this.ribbon((i) => [[...y(i, -HW), 0], [...y(i, -HW / 2), 0.25], [...y(i, 0), 0.5], [...y(i, HW / 2), 0.75], [...y(i, HW), 1]], { tile: 16, tint: shade }), lambert(T.asphaltTexture()));
+    this.add(this.ribbon((i) => [[...y(i, -HW), 0], [...y(i, -HW / 2), 0.25], [...y(i, 0), 0.5], [...y(i, HW / 2), 0.75], [...y(i, HW), 1]], { tile: 16, tint: shade }), pbr(T.asphaltSurface(), { normalScale: new Vector2(0.22, 0.22) }));
 
     const isGravel = (w: number) => w > HW + TUNING.track.verge + 3;
     const paved = (i: number) => inTunnel(i) || onBridge(i);
-    const verge = (side: number, test: (i: number) => boolean) => this.ribbon((i) => {
+    const verge = (side: number, test: (i: number) => boolean, tint: RibbonOptions['tint'] = shade) => this.ribbon((i) => {
       const w = (side < 0 ? p.wallL : p.wallR)[i] + 0.2;
       const a = [...y(i, side * HW), 0] as const, m = [...y(i, side * Math.min(w, HW + 2)), 0.3] as const, b = [...y(i, side * w), w / 7] as const;
       return side < 0 ? [b, m, a] : [a, m, b];
-    }, { tile: 7, only: test, tint: shade });
+    }, { tile: 7, only: test, tint });
     const wall = (side: number, i: number) => (side < 0 ? p.wallL : p.wallR)[i];
-    const kinds: Array<[ReturnType<typeof T.grainTexture>, (s: number, i: number) => boolean]> = [
-      [T.grassTexture(), (s, i) => !paved(i) && !isGravel(wall(s, i))],
-      [T.gravelTexture(), (s, i) => !paved(i) && isGravel(wall(s, i))],
-      [T.tunnelTexture(), (_s, i) => paved(i)],
-    ];
-    for (const [map, test] of kinds) { const m = lambert(map); for (const s of [-1, 1]) this.add(verge(s, (i) => test(s, i)), m); }
+    const gravel = pbr(T.gravelSurface()), concrete = pbr(T.concreteSurface());
+    for (const s of [-1, 1]) {
+      this.add(verge(s, (i) => !paved(i) && !isGravel(wall(s, i)), (_i, x, yy, z, out) => { groundColor(x, yy, z, 0, out); }), land);
+      this.add(verge(s, (i) => !paved(i) && isGravel(wall(s, i))), gravel);
+      this.add(verge(s, paved), concrete);
+    }
 
     // Kerbs where the road bends.
-    const curb = lambert(T.curbTexture(), { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const curb = pbr(T.curbSurface(), { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const s of [-1, 1]) this.add(this.ribbon((i) => {
       const a = [...y(i, s * (HW - 0.1), 0.02), 0] as const, b = [...y(i, s * (HW + TUNING.track.curb), 0.07), 1] as const;
       return s < 0 ? [b, a] : [a, b];
-    }, { tile: 4, only: (i) => Math.abs(p.curvature[i]) > 1 / 290 && !paved(i) }), curb);
+    }, { tile: 2.6, only: (i) => Math.abs(p.curvature[i]) > 1 / 290 && !paved(i) }), curb);
 
     // Barriers: inner face, top, outer face.
     const H = 0.95, W = 0.38;
-    const barrier = lambert(T.barrierTexture(), { flatShading: true });
+    const barrier = pbr(T.barrierSurface(), { flatShading: true });
     for (const s of [-1, 1]) this.add(this.ribbon((i) => {
       const w = wall(s, i), g = p.crossHeight(i, s * w);
       const prof: Array<readonly [number, number, number]> = [[s * w, g - 0.15, 0], [s * w, g + H, 0.88], [s * (w + W), g + H, 1], [s * (w + W), g - 0.6, 0]];
@@ -67,7 +69,6 @@ export class TrackMesh {
     }, { tile: 8, only: (i) => !inTunnel(i) }, true), barrier);
 
     // Ground skirt from the barrier into the landscape (hides the seam).
-    const land = lambert(grain, { flatShading: true });
     const grassTint = (_i: number, x: number, yy: number, z: number, out: Color) => { groundColor(x, yy, z, 0, out); };
     for (const s of [-1, 1]) this.add(this.ribbon((i) => {
       const w = wall(s, i) + 0.1, g = p.crossHeight(i, s * w);
@@ -77,13 +78,14 @@ export class TrackMesh {
       return s < 0 ? [b, a] : [a, b];
     }, { tile: 9, only: (i) => !inTunnel(i) && !onBridge(i), tint: grassTint }), land);
 
-    this.buildTunnels(land, lambert(T.tunnelTexture()));
+    this.buildTunnels(land, pbr(T.concreteSurface(), { side: FrontSide }));
     this.buildBridge();
     this.buildSigns();
   }
 
   private add(geometry: BufferGeometry, material: Material) {
     const m = new Mesh(geometry, material);
+    m.castShadow = m.receiveShadow = true;
     this.group.add(m);
     return m;
   }
@@ -132,7 +134,7 @@ export class TrackMesh {
     for (let k = 1; k < 8; k++) { const a = (k / 8) * Math.PI; arch.push([Math.cos(a) * w, 3.6 + Math.sin(a) * 3.5]); }
     arch.push([-w, 3.6], [-w, -0.3]);
     const tunnelAt = (i: number) => p.tunnel[i] === 1 && p.tunnel[(i + 1) % p.n] === 1;
-    this.add(this.ribbon(() => arch.map(([l, h], k) => [l, h, k * 0.7] as const), { tile: 7, only: tunnelAt, tint: (i, _x, yy, _z, out) => out.setScalar(0.62 + 0.05 * (yy - p.y[i])) }), lining);
+    this.add(this.ribbon(() => arch.map(([l, h], k) => [l, h, k * 0.7] as const), { tile: 7, only: tunnelAt, tint: (i, _x, yy, _z, out) => { const k = 0.3 + 0.045 * (yy - p.y[i]); out.setRGB(k * 1.3, k * 0.98, k * 0.68); } }), lining);
 
     // The hill above: from the terrain on one side, over the roof, down the other.
     const span = [-44, -34, -25, -17, -11.5, -4, 4, 11.5, 17, 25, 34, 44];
@@ -147,6 +149,7 @@ export class TrackMesh {
     this.add(this.ribbon((i) => span.map((l) => [l, cover(i, l), l / 9] as const), { tile: 9, only: tunnelAt, tint: (_i, x, y, z, out) => { groundColor(x, y, z, 0.35, out); } }), land);
 
     // Portals: rock face between the hill outline and the opening, plus a painted ring.
+    // Rock faces share the landscape material.
     const face = new GeoBuilder(), ring = new GeoBuilder(), c = new Color();
     for (const [a, b] of p.tunnels) for (const [i, dir] of [[a, -1], [b, 1]] as const) {
       const inner = arch.map(([l, h]) => this.world(i, l, h)).reverse(); // left -> right
@@ -169,7 +172,7 @@ export class TrackMesh {
         const m0 = mid(o0, i0, k), m1 = mid(o1, i1, k + 1);
         for (const [q0, q1, q2, q3] of [[o0, o1, m1, m0], [m0, m1, i1, i0]]) {
           groundColor(q0[0], 30 + q0[1], q0[2] + k * 3, 1, c);
-          c.multiplyScalar(1.45);
+          c.multiplyScalar(1.1);
           face.color(c.getHex()).quad(q0, q1, q2, q3);
         }
       }
@@ -188,21 +191,21 @@ export class TrackMesh {
         ring.center = keep;
       }
     }
-    this.add(face.build(), new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    this.add(ring.build(), new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    this.add(face.build(), land);
+    this.add(ring.build(), plain({ flatShading: true }));
 
     // Lamps: warm strips near the ceiling.
     const spots: Array<[number, number]> = [];
     for (const [a, b] of p.tunnels) for (let i = a + 3; i < b - 2; i += 7) spots.push([i, -1], [i, 1]);
     const lamp = new GeoBuilder().color(0xffe2a0).box(0, 0, 0, 0.35, 0.18, 2.6).build();
-    this.group.add(this.instances(lamp, new MeshBasicMaterial({ vertexColors: true }), spots.map(([i, s]) => ({ i, lat: s * 5.4, h: 6.42 }))));
+    this.group.add(this.instances(lamp, new MeshBasicMaterial({ vertexColors: true, color: new Color(9, 7.5, 5.5) }), spots.map(([i, s]) => ({ i, lat: s * 5.4, h: 6.42 }))));
   }
 
   private buildBridge() {
     const p = this.path, [a, b] = p.bridgeRange;
     const on = (i: number) => p.bridge[i] === 1;
     const w = HW + 1.6 + 0.36;
-    const mat = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const mat = plain({ flatShading: true });
     const concrete = (_i: number, _x: number, _y: number, _z: number, out: Color) => { out.set(0xd9d3c2); };
     // Sides and underside of the deck: right -> left along the bottom.
     this.add(this.ribbon((i) => [[w, p.crossHeight(i, w) + 0.1, 0], [w, -1.5, 0], [w - 2.5, -2.3, 0], [-w + 2.5, -2.3, 0], [-w, -1.5, 0], [-w, p.crossHeight(i, -w) + 0.1, 0]], { tile: 8, only: on, tint: concrete }), mat);
@@ -242,6 +245,7 @@ export class TrackMesh {
       q.setFromAxisAngle(up, -p.heading[i] + turn);
       mesh.setMatrixAt(k, m.compose(v.set(...this.world(i, lat, h)), q, one));
     });
+    mesh.castShadow = true;
     mesh.computeBoundingSphere();
     return mesh;
   }
@@ -257,7 +261,7 @@ export class TrackMesh {
       return g.build();
     };
     const map = T.chevronTexture();
-    const mat = new MeshLambertMaterial({ map, vertexColors: true });
+    const mat = new MeshStandardMaterial({ map, vertexColors: true });
     for (const dir of [-1, 1]) {
       const items: Array<{ i: number; lat: number; h: number; turn: number }> = [];
       for (let i = 0; i < p.n; i += 5) if (p.curvature[i] * dir > 1 / 135 && !p.tunnel[i] && !p.bridge[i]) {
@@ -270,7 +274,7 @@ export class TrackMesh {
     // Start line and gantry.
     const line = new GeoBuilder().color(0xffffff);
     line.quad(this.world(0, -HW + 0.4, 0.03), this.world(0, HW - 0.4, 0.03), this.world(1, HW - 0.4, 0.03), this.world(1, -HW + 0.4, 0.03), [[0, 0], [2, 0], [2, 1], [0, 1]]);
-    this.add(line.build(), new MeshLambertMaterial({ map: T.checkerTexture(), polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    this.add(line.build(), new MeshStandardMaterial({ map: T.checkerTexture(), polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     const g = new GeoBuilder(), lat = p.wallL[2] + 1;
     for (const s of [-1, 1]) {
       const c = this.world(2, s * lat, 0);
@@ -279,7 +283,7 @@ export class TrackMesh {
     }
     const c = this.world(2, 0, 7.3);
     g.color(0x12305e).box(c[0], c[1], c[2], lat * 2 + 1.4, 2.2, 0.5);
-    this.add(g.build(), new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    this.add(g.build(), plain({ flatShading: true }));
     const banner = new Mesh(new GeoBuilder().color(0xffffff).quad([-10, -0.95, 0], [10, -0.95, 0], [10, 0.95, 0], [-10, 0.95, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]).build(),
       new MeshBasicMaterial({ map: T.signTexture(256, 32, '#12305e', '#fff3d0', "ATLANTIC RUSH '96", '#ff7a1f'), side: DoubleSide }));
     banner.position.set(c[0], c[1], c[2] + 0.28);

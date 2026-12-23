@@ -1,6 +1,6 @@
 # ATLANTIC RUSH '96
 
-Jogo de corridas arcade 3D com estética de meados dos anos 90, passado numa costa atlântica fictícia.
+Jogo de corridas arcade 3D passado ao fim da tarde numa costa atlântica fictícia: iluminação moderna, condução arcade dos anos 90.
 Three.js + TypeScript + Vite. Toda a geometria, texturas e som são gerados por código: não há modelos, imagens nem músicas externas. Pista, carros, marcas e nomes são originais.
 
 ## Executar
@@ -13,6 +13,7 @@ npm run dev        # http://localhost:5173 (e o endereço na rede local)
 npm run build      # verifica tipos e gera dist/
 npm run preview    # serve dist/
 npm test           # testes de pista, física, IA e corrida
+npm run test:play  # três pilotos simulados jogam corridas pelo teclado, no Chromium
 npm run test:e2e   # teste no Chromium sobre dist/ (precisa do Playwright e de `npm run build`)
 ```
 
@@ -47,6 +48,7 @@ src/track/             traçado (Catmull-Rom), comprimento de arco, referenciais
 src/vehicle/           física, modelo do carro, animação e suspensão visual
 src/ai/                linha de corrida e pilotos
 src/race/              fases, voltas, pontos de passagem, classificação
+src/render/            céu, materiais, pós-processamento, níveis de qualidade
 src/world/             pista, túneis, ponte, terreno, cenário, texturas
 src/camera/ audio/ ui/ effects/
 src/game/Game.ts       liga os sistemas e contém o ciclo principal
@@ -56,13 +58,15 @@ src/game/Game.ts       liga os sistemas e contém o ciclo principal
 - `track`, `vehicle/Vehicle`, `ai` e `race` não dependem do DOM nem do WebGL, por isso são testados em Node.
 - O carro anda livremente em 2D sobre a superfície; a pista só fornece altura, inclinação, tipo de piso e barreiras.
 - Vegetação, casas, barcos e sinais usam `InstancedMesh`; fumo, faíscas e marcas de pneus usam reservas de tamanho fixo.
-- O modo RETRO desenha a cerca de 450 linhas e amplia sem suavizar. O modo NÍTIDA usa a resolução do ecrã.
+- Imagem: materiais PBR com reflexos do céu, sombras do sol, bloom, desfoque de velocidade e curva de filme.
+- GRÁFICOS em AUTO começa em ALTA no computador e MÉDIA no telemóvel, e baixa a resolução e depois o nível se passar de 20 ms por fotograma.
+- O jogador tem uma ajuda de condução suave (`assist*` em `tuning.ts`); os rivais não. O drift só entra com o travão de mão.
 
 ## Limitações conhecidas
 
 - A fluidez não foi medida numa placa gráfica nem num iPhone reais: o ambiente de teste só tem WebGL por software. Foi medido o custo de CPU por fotograma e o número de chamadas de desenho (`npm run test:e2e -- race`).
-- Os três adversários usam o mesmo carro e um nível de dificuldade fixo.
+- Os três adversários usam o mesmo modelo de carro.
 - As colisões entre carros são simples (círculos com impulso) e não há danos.
-- Sem sombras dinâmicas; os carros usam uma sombra desenhada.
+- As sombras do sol só existem perto do carro (cerca de 100 m) e os reflexos mostram o céu, não os outros carros.
 - Sem música, só efeitos sonoros.
 - Uma única pista, sem multijogador.

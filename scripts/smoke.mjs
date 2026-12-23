@@ -19,13 +19,16 @@ async function open(options) {
   const ctx = await browser.newContext(options), page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !m.text().includes('GPU stall'))) errors.push(m.text().slice(0, 200)); });
+  await page.addInitScript(() => { if (!localStorage.getItem('atlantic-rush-96')) localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media' })); });
   await page.goto(url);
-  await page.waitForFunction(() => window.game?.menus.screen === 'main');
+  await page.waitForFunction(() => window.game?.menus.screen === 'main', null, { timeout: 90000 });
+  // Without a GPU a frame takes most of a second: run every frame, draw one in ten.
+  await page.evaluate(() => { const p = window.game.pipeline, draw = p.render.bind(p); let n = 0; p.render = (s) => { if (n++ % 10 === 0) draw(s); }; });
   return { ctx, page, errors };
 }
 const state = (page) => page.evaluate(() => { const g = window.game, c = g.race.player.car; return { phase: g.race.phase, screen: g.menus.screen, paused: g.paused, kmh: c.kmh, heading: c.heading, slip: c.slip, x: c.x, z: c.z, audio: g.audio.state, mode: g.rig.mode }; });
 /** Software GL is slow, so skip simulated time instead of waiting for it. */
-const skip = (page, seconds) => page.evaluate((s) => { const g = window.game; for (let i = 0; i < s * 120; i++) g.race.step(1 / 120); }, seconds);
+const skip = (page, seconds) => page.evaluate((s) => { const g = window.game; if (!g.race.autopilot) g.input.poll(g.race.player.car.controls); for (let i = 0; i < s * 120; i++) g.race.step(1 / 120); }, seconds);
 
 async function desktop() {
   const { ctx, page, errors } = await open({ viewport: { width: 960, height: 540 } });
@@ -87,13 +90,13 @@ async function race() {
   const cost = await page.evaluate(() => {
     const g = window.game, gl = g.renderer; g.race.autopilot = true; g.start(); gl.setAnimationLoop(null);
     for (let i = 0; i < 900; i++) g.race.step(1 / 120);
-    const real = gl.render.bind(gl); let calls = 0, tris = 0;
-    gl.render = () => {};
+    let calls = 0, tris = 0;
+    const draw = g.pipeline.render; g.pipeline.render = () => {};
     let t = 1e6; const a = performance.now();
     for (let i = 0; i < 600; i++) g.frame((t += 1000 / 60));
     const ms = (performance.now() - a) / 600;
     if (g.paused || g.race.time < 10) return { ms: Infinity };
-    gl.render = real; real(g.world.scene, g.rig.camera); calls = gl.info.render.calls; tris = gl.info.render.triangles;
+    g.pipeline.render = draw; g.pipeline.render(0); calls = gl.info.render.calls; tris = gl.info.render.triangles;
     return { ms, calls, tris };
   });
   check('frame logic fits well inside 16.7 ms', cost.ms < 4, `${cost.ms.toFixed(2)} ms, ${cost.calls} draw calls, ${cost.tris} triangles`);
@@ -130,7 +133,8 @@ async function iphone() {
   await ctx.close();
 }
 
-try { for (const [n, f] of Object.entries({ desktop, race, iphone })) if (!only || only === n) { console.log(`# ${n}`); await f(); } }
+// Independent browser contexts, so the three parts run side by side.
+try { await Promise.all(Object.entries({ desktop, race, iphone }).filter(([n]) => !only || only === n).map(([, f]) => f())); }
 catch (e) { console.log(e); failed++; }
 finally { await browser.close(); server.kill(); }
 process.exit(failed ? 1 : 0);

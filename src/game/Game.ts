@@ -4,17 +4,21 @@ import { CameraRig } from '../camera/CameraRig';
 import { TUNING } from '../config/tuning';
 import { Input, type Action } from '../core/Input';
 import { Effects } from '../effects/Effects';
-import { RaceManager } from '../race/RaceManager';
+import { RaceManager, type Level } from '../race/RaceManager';
+import { LEVELS, Pipeline, type Quality } from '../render/Pipeline';
 import { TrackPath } from '../track/TrackPath';
 import { Hud } from '../ui/Hud';
-import { Menus } from '../ui/Menus';
+import { Menus, type Setting } from '../ui/Menus';
 import { TouchControls } from '../ui/TouchControls';
 import { LIVERIES } from '../vehicle/CarModel';
 import { CarView } from '../vehicle/CarView';
 import { World } from '../world/World';
 
 const SAVE = 'atlantic-rush-96';
-interface Save { best: number; retro: boolean; sound: boolean }
+interface Save { best: number; quality: 'auto' | Quality; level: Level; sound: boolean }
+const QUALITIES = ['auto', 'alta', 'media', 'baixa'] as const, RACE_LEVELS = ['facil', 'normal', 'dificil'] as const;
+const NAMES: Record<string, string> = { auto: 'AUTO', alta: 'ALTA', media: 'MÉDIA', baixa: 'BAIXA', facil: 'FÁCIL', normal: 'NORMAL', dificil: 'DIFÍCIL' };
+const next = <T>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length];
 
 /** Wires the systems together and owns the fixed-step loop and the screen flow. */
 export class Game {
@@ -29,7 +33,14 @@ export class Game {
   readonly hud = new Hud(this.path);
   readonly menus: Menus;
   private readonly effects: Effects;
-  private readonly save: Save = { best: 0, retro: true, sound: true };
+  private readonly pipeline: Pipeline;
+  // Automatic quality: starts by device, only ever steps down when frames run late.
+  private quality: Quality = matchMedia('(pointer: coarse)').matches ? 'media' : 'alta';
+  private scale = 1;
+  private late = 0;
+  private lateFrames = 0;
+  private slowRuns = 0;
+  private readonly save: Save = { best: 0, quality: 'auto', level: 'normal', sound: true };
   paused = false;
   time = 0;
   private acc = 0;
@@ -41,7 +52,9 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     this.load();
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.world = new World(this.path);
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV || location.search.includes('test');
+    this.world = new World(this.path, this.renderer);
+    this.pipeline = new Pipeline(this.renderer, this.world.scene, this.rig.camera);
     this.views = this.race.cars.map((c, i) => new CarView(c, LIVERIES[i], this.path));
     this.effects = new Effects(this.race.cars.length);
     this.world.scene.add(this.effects.group, ...this.views.map((v) => v.parts.root));
@@ -53,7 +66,14 @@ export class Game {
     this.menus = new Menus({
       start: () => this.start(), restart: () => this.start(), resume: () => this.setPaused(false), quit: () => this.toMenu(),
       label: (n) => this.label(n),
-      setting: (n) => { this.save[n] = !this.save[n]; this.store(); if (n === 'retro') this.resize(); else this.audio.setVolume(this.save.sound ? 0.8 : 0); return this.label(n); },
+      setting: (n) => {
+        const s = this.save;
+        if (n === 'sound') { s.sound = !s.sound; this.audio.setVolume(s.sound ? 0.8 : 0); }
+        else if (n === 'level') this.race.level = s.level = next(RACE_LEVELS, s.level);
+        else { s.quality = next(QUALITIES, s.quality); if (s.quality !== 'auto') this.quality = s.quality; this.scale = 1; this.resize(); }
+        this.store();
+        return this.label(n);
+      },
       click: () => this.audio.click(),
     });
     this.audio.volume = this.save.sound ? 0.8 : 0;
@@ -77,9 +97,10 @@ export class Game {
       },
       onFinish: (e) => { if (e.human) { this.audio.finish(); this.hud.message(e.place === 1 ? 'VITÓRIA!' : 'META!', 3, this.time, 'go'); this.finishAt = this.time; this.resultAt = this.time + 3.2; } },
     };
+    this.race.level = this.save.level;
+    if (this.save.quality !== 'auto') this.quality = this.save.quality;
     this.resize();
     this.toMenu();
-    this.renderer.compile(this.world.scene, this.rig.camera);
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
@@ -89,9 +110,9 @@ export class Game {
     b.addEventListener('click', () => { b.blur(); this.action(action); });
     document.body.append(b);
   }
-  private label(n: 'retro' | 'sound') { return n === 'retro' ? `IMAGEM: ${this.save.retro ? 'RETRO' : 'NÍTIDA'}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
+  private label(n: Setting) { return n === 'quality' ? `GRÁFICOS: ${NAMES[this.save.quality]}` : n === 'level' ? `RIVAIS: ${NAMES[this.save.level]}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
   private load() {
-    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.best = s.best; for (const k of ['retro', 'sound'] as const) if (typeof s[k] === 'boolean') this.save[k] = s[k]; } catch { /* private mode or damaged save: defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.best = s.best; if (typeof s.sound === 'boolean') this.save.sound = s.sound; if (QUALITIES.includes(s.quality)) this.save.quality = s.quality; if (RACE_LEVELS.includes(s.level)) this.save.level = s.level; } catch { /* private mode or damaged save: defaults */ }
   }
   private store() { try { localStorage.setItem(SAVE, JSON.stringify(this.save)); } catch { /* storage unavailable */ } }
 
@@ -140,18 +161,37 @@ export class Game {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const ratio = this.save.retro ? Math.min(1, 448 / Math.min(w, h)) : Math.min(window.devicePixelRatio, 2, 1440 / Math.min(w, h));
+    const L = LEVELS[this.quality], ratio = Math.min(window.devicePixelRatio, L.dpr, L.lines / Math.min(w, h)) * this.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    this.renderer.domElement.classList.toggle('retro', this.save.retro);
+    this.world.setQuality(L.shadow, L.grass);
+    this.pipeline.setQuality(this.quality);
+    this.pipeline.resize(w, h, ratio);
     this.rig.resize(w / h);
     this.rig.frameRight(this.race.phase === 'attract');
     this.effects.setScale(h * ratio * 0.9);
   }
 
+  /** Lowers resolution, then the quality level, when the device cannot hold ~50 FPS. */
+  private adapt(dt: number) {
+    if (this.save.quality !== 'auto' || dt <= 0 || dt > 2) return; // longer gaps are tab switches
+    this.late += dt; this.lateFrames++;
+    if (this.late < 1.5) return;
+    const frame = this.late / this.lateFrames, slow = frame > 1 / 50;
+    this.late = this.lateFrames = 0;
+    this.slowRuns = slow ? this.slowRuns + 1 : 0;
+    if (this.slowRuns < 2) return; // one hitch (loading, shader set-up) is not a slow device
+    if (frame > 0.09 && this.quality !== 'baixa') this.quality = 'baixa'; // hopeless: skip the small steps
+    else if (this.scale > 0.7) this.scale *= 0.85;
+    else if (this.quality !== 'baixa') { this.quality = this.quality === 'alta' ? 'media' : 'baixa'; this.scale = 1; }
+    else return;
+    this.resize();
+  }
+
   private frame(ms: number) {
-    const dt = Math.min(TUNING.loop.maxFrame, (ms - this.last) / 1000 || 0);
+    const real = (ms - this.last) / 1000 || 0, dt = Math.min(TUNING.loop.maxFrame, real);
     this.last = ms;
+    if (!this.paused) this.adapt(real);
     const race = this.race, player = race.player.car;
     // Always poll, so gamepad menu navigation works; only a racing human gets the wheel.
     const driving = !this.paused && !race.autopilot && (race.phase === 'racing' || race.phase === 'countdown');
@@ -166,7 +206,7 @@ export class Game {
       for (const v of this.views) v.update(dt, alpha, this.time);
       const attract = race.phase === 'attract', done = race.phase === 'finished';
       this.rig.update(dt, this.views[0], this.time, attract ? 2.5 + this.time * 0.13 : done ? 0.001 + (this.time - this.finishAt) * 0.4 : 0);
-      this.world.update(this.time, this.rig.camera.position);
+      this.world.update(this.time, this.views[0].position, this.views[0].heading);
       this.audio.update(player, attract ? 0.12 : done ? 0.5 : 1, this.path.tunnel[player.hit.index] === 1);
       if (!attract) this.hud.update(race, this.time);
       if (this.resultAt && this.time > this.resultAt) {
@@ -176,7 +216,7 @@ export class Game {
         this.menus.result(race.ranking, race.player, this.record);
       }
     }
-    this.renderer.render(this.world.scene, this.rig.camera);
+    this.pipeline.render(this.race.phase === 'racing' ? Math.max(0, player.speed / 68 - 0.35) : 0);
   }
   private readonly idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 

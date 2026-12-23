@@ -43,6 +43,7 @@ export class Vehicle {
   accelLong = 0; accelLat = 0; // filtered, for weight transfer
   powerScale = 1;
   topScale = 1;
+  assist = 0; // 1 for people: hands off the wheel, the car settles along the road
   // One-shot events, cleared by the consumer.
   impact = 0; impactX = 0; impactZ = 0;
   shifted = false;
@@ -75,7 +76,7 @@ export class Vehicle {
     const c = this.controls;
     const surf = TUNING.surface[this.hit.surface];
     const rate = Math.abs(c.steer) > Math.abs(this.steer) && c.steer * this.steer >= 0 ? V.steerIn : V.steerOut;
-    this.steer = damp(this.steer, c.steer, rate, dt);
+    this.steer = damp(this.steer, c.steer, rate * lerp(1, V.steerCalm, clamp(this.speed / 62, 0, 1)), dt);
 
     let fx = Math.sin(this.heading), fz = -Math.cos(this.heading);
     let vf = this.vx * fx + this.vz * fz;
@@ -104,8 +105,7 @@ export class Vehicle {
     this.slip = slip;
     if (!this.driftDir) {
       const kick = c.handbrake && Math.abs(c.steer) > 0.25;
-      const trail = c.brake > 0.5 && c.throttle < 0.2 && Math.abs(this.steer) > 0.85 && vf > 30;
-      if ((kick || trail) && vf > V.driftMinSpeed && !this.airborne) {
+      if (kick && vf > V.driftMinSpeed && !this.airborne) {
         this.driftDir = Math.sign(c.steer) || 1;
         this.driftTime = 0;
       }
@@ -142,7 +142,8 @@ export class Vehicle {
         const maxYaw = Math.min(av / V.minTurnRadius, (maxLat * 0.96 * turnIn) / Math.max(av, 1));
         // Self-aligning term keeps a sliding car from spinning on.
         const wanted = this.steer * maxYaw * Math.sign(vf || 1) - slip * (1 - this.grip) * 3 * Math.sign(vf || 1);
-        this.yawRate = damp(this.yawRate, wanted, V.yawResponse, dt);
+        const limit = maxYaw * 1.05;
+        this.yawRate = damp(this.yawRate, clamp(wanted + this.help(vf, c.steer), -limit, limit), V.yawResponse, dt);
       }
     }
     this.heading = wrapAngle(this.heading + this.yawRate * dt);
@@ -171,6 +172,21 @@ export class Vehicle {
     this.accelLong = damp(this.accelLong, (vf - before) / dt, 10, dt);
     this.accelLat = damp(this.accelLat, latAccel, 10, dt);
     this.load = damp(this.load, this.shiftTimer > 0 ? 0 : reversing ? c.brake * 0.6 : c.throttle, 12, dt);
+  }
+
+  /** Extra yaw rate that keeps an untrained hand on the road without steering for it. */
+  private help(vf: number, steer: number) {
+    if (!this.assist || vf < 12) return 0;
+    const h = this.hit, stray = wrapAngle(h.heading - this.heading);
+    if (Math.abs(stray) > 0.7) return 0;
+    const free = 1 - Math.min(1, Math.abs(steer) * 1.6);
+    const bend = this.path.curvatureAt(h.s + vf * 0.22);
+    // Follow the bend unless the player is clearly steering the other way.
+    const follow = steer * bend < 0 && Math.abs(steer) > 0.6 ? 0 : bend * vf * V.assistBend;
+    const side = h.lat < 0 ? -1 : 1, gap = (side < 0 ? h.wallL : h.wallR) - side * h.lat - V.halfWidth;
+    const outward = -stray * side; // > 0 when the nose points at the barrier
+    const edge = outward > -0.03 && gap < V.assistEdgeZone ? -side * V.assistEdge * (1 - Math.max(0, gap) / V.assistEdgeZone) : 0;
+    return (follow + stray * V.assistSettle * free + edge) * this.assist;
   }
 
   private updateGearbox(dt: number, vf: number, reversing: boolean) {

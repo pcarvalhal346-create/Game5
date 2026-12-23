@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { TUNING } from '../config/tuning';
 import { clamp, damp, lerp, wrapAngle } from '../core/math';
 import type { TrackPath } from '../track/TrackPath';
@@ -6,6 +6,7 @@ import { createCar, WHEELS, type CarParts, type Livery } from './CarModel';
 import type { Vehicle } from './Vehicle';
 
 const S = TUNING.suspension;
+const REVERSE = new Color(2.6, 2.5, 2.4), LIT = new Color(9, 0.35, 0.25), TAIL = new Color(1.1, 0.03, 0.03);
 const up = new Vector3(), fwd = new Vector3(), right = new Vector3(), back = new Vector3(), basis = new Matrix4(), q = new Quaternion();
 
 /** Turns the physics state into an animated car: springs, steering, wheel spin, lamps. */
@@ -61,8 +62,8 @@ export class CarView {
       if (!locked) w.children[0].rotation.x = this.spin;
     }
     const lit = car.controls.brake > 0.05 && car.forward > 0.5;
-    parts.brake.color.setHex(car.gear === -1 ? 0xfff2f2 : lit ? 0xff2436 : 0x8a1020);
-    this.shade = damp(this.shade, this.path.tunnel[car.hit.index] ? 0.6 : 1, 9, dt);
-    for (const m of parts.shaded) m.color.setScalar(m === parts.shaded[3] ? 0.018 * this.shade : this.shade);
+    parts.brake.color.copy(car.gear === -1 ? REVERSE : lit ? LIT : TAIL);
+    this.shade = damp(this.shade, this.path.tunnel[car.hit.index] ? 0.3 : 1, 7, dt);
+    for (const m of parts.shaded) m.envMapIntensity = this.shade * (m === parts.shaded[2] ? 1.3 : 1);
   }
 }

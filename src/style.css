@@ -4,11 +4,10 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0d4fc4; color: var(--cream); font-family: "Trebuchet MS", "Avenir Next", system-ui, sans-serif; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-canvas.retro { image-rendering: pixelated; }
 #boot { position: fixed; inset: 0; display: grid; place-content: center; font: italic 900 24px var(--display); background: var(--navy); z-index: 9; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 
-#hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 0 2px 0 var(--navy), 2px 0 0 var(--navy), -1px 0 0 var(--navy), 0 -1px 0 var(--navy); font-style: italic; }
+#hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 0 1px 2px rgba(4,12,28,.9), 0 2px 12px rgba(4,12,28,.65); font-style: italic; }
 #hud.on { opacity: 1; }
 #hud b { font-family: var(--display); font-weight: 900; font-variant-numeric: tabular-nums; }
 #hud label { font-size: 12px; font-weight: 700; color: var(--yellow); letter-spacing: .06em; }
@@ -26,7 +25,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .speed .dial { position: absolute; inset: 0; width: 100%; height: 100%; }
 .speed b { position: absolute; left: 0; right: 0; top: 66px; text-align: center; font-size: 52px; line-height: 1; letter-spacing: -.04em; } .speed small { position: absolute; left: 0; right: 0; top: 118px; text-align: center; font-size: 13px; font-weight: 700; }
 .speed i { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); min-width: 34px; text-align: center; font: italic 900 24px/32px var(--display); background: var(--orange); color: var(--navy); }
-.msg { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: italic 900 clamp(38px, 8vw, 92px)/1 var(--display); opacity: 0; color: var(--cream); letter-spacing: -.02em; text-shadow: 0 5px 0 var(--orange), 0 9px 0 var(--navy); }
+.msg { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: italic 900 clamp(38px, 8vw, 92px)/1 var(--display); opacity: 0; color: var(--cream); letter-spacing: -.02em; text-shadow: 0 4px 24px rgba(4,12,28,.7); }
 .msg.on { opacity: 1; animation: pop .22s ease-out; } .msg.count { font-size: clamp(90px, 20vw, 190px); color: var(--yellow); } .msg.go { color: #5ff0e4; } .msg.info { font-size: clamp(28px, 5vw, 56px); }
 @keyframes pop { from { transform: scale(1.7); opacity: 0; } }
 .warn { position: absolute; left: 50%; top: 44%; transform: translateX(-50%); display: none; background: #e0304a; padding: 8px 20px; font: italic 900 24px var(--display); text-shadow: none; white-space: nowrap; } .warn.on { display: block; }
@@ -63,7 +62,8 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .touch .speed .dial { display: none; } .touch .speed b, .touch .speed small, .touch .speed i { position: static; transform: none; } .touch .speed b { font-size: 42px; }
 .turn { display: none; }
 .touch .map { bottom: auto; top: calc(92px + var(--st)); width: 116px; } .touch .board { display: none; }
-@media (max-height: 480px) { .pos b { font-size: 54px; } .pos small { font-size: 20px; } .touch .map { top: calc(82px + var(--st)); } #menu h1 { font-size: clamp(36px, 15vh, 60px); } .tag { margin: 12px 0 10px; } #menu nav { gap: 6px; } #menu button { min-height: 40px; } #menu button.big { min-height: 46px; font-size: 21px; } .rec { margin: 9px 0; } .times b { font-size: 17px; } .times p { grid-template-columns: 1fr 112px; } }
+@media (max-height: 480px) { .speed { transform: scale(.72); transform-origin: 100% 100%; } .touch .speed { transform: none; } .map { width: 140px; } .pos b { font-size: 54px; } .pos small { font-size: 20px; } .touch .map { top: calc(82px + var(--st)); } #menu h1 { font-size: clamp(36px, 15vh, 60px); } .tag { margin: 12px 0 10px; } #menu nav { gap: 6px; } #menu button { min-height: 40px; } #menu button.big { min-height: 46px; font-size: 21px; } .rec { margin: 9px 0; } .times b { font-size: 17px; } .times p { grid-template-columns: 1fr 112px; } }
 @media (orientation: portrait) { #touch .drift { right: calc(34px + var(--sr)); bottom: calc(142px + var(--sb)); } .lap { left: 41%; top: calc(88px + var(--st)); } .touch .turn { display: block; } .corner.pause { left: auto; right: calc(16px + var(--sr)); top: calc(100px + var(--st)); } .corner.camera { left: auto; right: calc(70px + var(--sr)); top: calc(100px + var(--st)); } .corner.reset { left: auto; right: calc(124px + var(--sr)); top: calc(100px + var(--st)); } .pos b { font-size: 54px; } .times b { font-size: 16px; } .times p { grid-template-columns: 1fr 104px; } .touch .map { top: calc(150px + var(--st)); } .touch .speed { top: calc(150px + var(--st)); } #touch .steer::before { width: 156px; } #touch .steer { width: 48%; } #touch .steer i { left: calc(72px + var(--sl)); } #touch .steer span { left: calc(38px + var(--sl)); } #touch .steer span + span { left: calc(150px + var(--sl)); } #touch .brake { right: calc(34px + var(--sr)); bottom: calc(242px + var(--sb)); } #menu.on { background: rgba(9,24,56,.6); } }
 .touch #menu.main nav { width: min(250px, 70vw); }
+@media (max-height: 480px) { #menu nav, .touch #menu.main nav { width: min(370px, 84vw); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } #menu nav .big { grid-column: 1 / -1; } #menu button { padding: 6px 12px; font-size: 12.5px; } #menu h2 { font-size: 40px; margin-bottom: 10px; } #menu td { padding: 4px 12px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .msg.on { animation: none; } }

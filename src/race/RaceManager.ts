@@ -6,6 +6,7 @@ import { AIDriver } from '../ai/AIDriver';
 import { RacingLine } from '../ai/RacingLine';
 
 const R = TUNING.race;
+export type Level = keyof typeof TUNING.ai.levels;
 export type RacePhase = 'attract' | 'countdown' | 'racing' | 'finished';
 export const DRIVER_NAMES = ['TU', 'MARÉ', 'BRISA', 'FAÍSCA'] as const;
 
@@ -45,6 +46,7 @@ export class RaceManager {
   readonly line: RacingLine;
   /** Lets the AI drive the human entrant too (demo and tests). */
   autopilot = false;
+  level: Level = 'normal';
   events: RaceEvents = {};
 
   constructor(readonly path: TrackPath) {
@@ -118,11 +120,13 @@ export class RaceManager {
           const gap = clamp((e.progress - player.progress) / TUNING.ai.rubberRange, -1, 1);
           pace = gap > 0 ? 1 - gap * TUNING.ai.rubberAhead : 1 - gap * TUNING.ai.rubberBehind;
         }
+        if (this.phase !== 'attract' && !e.human) pace *= TUNING.ai.levels[this.level];
         if (e.finishTime > 0) pace = 0.7;
         e.ai.update(dt, this.cars, pace);
         if (e.ai.needsReset) { e.ai.needsReset = false; this.respawn(e.car); }
       }
     }
+    player.car.assist = this.autopilot || this.phase !== 'racing' ? 0 : 1;
     for (const car of this.cars) car.step(dt);
     for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) collideCars(this.cars[i], this.cars[j]);
     if (this.phase === 'attract') return;

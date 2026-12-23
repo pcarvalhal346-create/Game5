@@ -94,21 +94,20 @@ export class Hud {
     }
   }
 
-  /** Segmented rev counter: 24 slanted blocks around the speed read-out. */
+  /** Rev counter: one glowing arc with a red zone. */
   private drawDial(rev: number) {
-    const N = 24, lit = Math.round(rev * N), key = String(lit);
+    const key = rev.toFixed(2);
     if (key === this.lastDial) return;
     this.lastDial = key;
-    const c = this.dial;
+    const c = this.dial, a0 = Math.PI * 0.78, a1 = Math.PI * 2.22, at = (t: number) => a0 + (a1 - a0) * Math.min(1, t);
     c.clearRect(0, 0, 190, 190);
-    c.fillStyle = 'rgba(8,20,44,0.72)'; c.beginPath(); c.arc(95, 95, 93, 0, 7); c.fill();
-    for (let i = 0; i < N; i++) {
-      const a = Math.PI * (0.78 + (i / N) * 1.44), b = a + 0.145, r0 = 68, r1 = 88;
-      c.fillStyle = i < lit ? (i > 20 ? '#ff4a3a' : i > 16 ? '#ffd23c' : '#19d3c5') : 'rgba(255,243,208,0.16)';
-      c.beginPath();
-      c.moveTo(95 + Math.cos(a) * r0, 95 + Math.sin(a) * r0); c.lineTo(95 + Math.cos(a + 0.05) * r1, 95 + Math.sin(a + 0.05) * r1);
-      c.lineTo(95 + Math.cos(b + 0.05) * r1, 95 + Math.sin(b + 0.05) * r1); c.lineTo(95 + Math.cos(b) * r0, 95 + Math.sin(b) * r0);
-      c.fill();
-    }
+    const g = c.createRadialGradient(95, 95, 20, 95, 95, 94);
+    g.addColorStop(0, 'rgba(6,14,30,0.78)'); g.addColorStop(0.8, 'rgba(6,14,30,0.5)'); g.addColorStop(1, 'rgba(6,14,30,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 190, 190);
+    const arc = (from: number, to: number, w: number, color: string) => { c.beginPath(); c.lineWidth = w; c.strokeStyle = color; c.arc(95, 95, 80, at(from), at(to)); c.stroke(); };
+    arc(0, 1, 9, 'rgba(255,255,255,0.16)'); arc(0.87, 1, 9, 'rgba(255,60,50,0.5)');
+    arc(0, rev, 9, rev > 0.87 ? '#ff4a3a' : '#22e0d0');
+    c.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let i = 0; i <= 8; i++) { const a = at(i / 8); c.save(); c.translate(95 + Math.cos(a) * 69, 95 + Math.sin(a) * 69); c.rotate(a); c.fillRect(-4, -1, 7, 2); c.restore(); }
   }
 }
