@@ -5,7 +5,7 @@ export const TUNING = {
   vehicle: {
     halfLength: 2.15,
     halfWidth: 0.92,
-    wheelRadius: 0.33,
+    wheelRadius: 0.355,
     mass: 1150,
     // Longitudinal
     maxAccel: 9.2, // traction limit at low speed
@@ -55,14 +55,29 @@ export const TUNING = {
   nitro: {
     start: 0.3, // tank on the grid
     min: 0.12, // smallest charge that lights
-    burn: 0.3, // tank per second
-    push: 8.5, // extra acceleration, fading out at `top`
-    top: 84, // m/s
+    // One tap burns; a second tap inside the marked zone is a perfect; two quick taps on a full tank are the shockwave.
+    stages: [
+      { burn: 0.3, push: 8.5, top: 84 }, // tank per second, extra acceleration fading out at `top` (m/s)
+      { burn: 0.21, push: 10.5, top: 88 },
+      { burn: 0.3, push: 15, top: 96 },
+    ],
+    zone: [0.36, 0.6], // share of the tank left at ignition where a second tap is perfect
+    full: 0.97, quick: 0.45, // shockwave: tank needed, seconds between the taps
+    bottle: 0.2, air: 0.14, stunt: 0.14, takedown: 0.3, whirl: 0.06, // air is per second
     trickle: 0.012, // per second, always
     drift: 0.2, // per second of a deep slide
     draft: 0.1, // per second in another car's wake
     overtake: 0.16, // per car passed
     draftRange: 26, draftWidth: 1.9, draftDrag: 0.7, // air drag left in the wake
+  },
+
+  stunt: {
+    lift: 12, // fastest climb off a ramp, m/s
+    whirl: 0.75, whirlRest: 1.6, tapGap: 0.32, // 360: length, pause before the next, seconds between DRIFT taps
+    swipe: 2.2, ram: 7, // closing speed that wrecks a rival: with nitro, without
+    wreck: 2.2, shield: 2.5, // seconds out of the race, then untouchable
+    slow: 0.32, slowTime: 0.75, // slow motion after a takedown
+    lane: 11, // m/s across the road with automatic steering
   },
 
   surface: {
@@ -102,15 +117,15 @@ export const TUNING = {
   },
 
   camera: {
-    distance: 6.1,
-    height: 2.15,
-    look: 1.05,
+    distance: 6,
+    height: 1.85,
+    look: 1.0,
     lookAhead: 7,
     follow: 7,
     driftFollow: 0.55, // share of the slip angle the camera follows
     fov: 50,
-    fovSpeed: 17,
-    fovBoost: 9,
+    fovSpeed: 18,
+    fovBoost: 13,
     anticipation: 0.16,
     hood: { fov: 56 },
   },

@@ -1,9 +1,9 @@
 import { Color, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, PMREMGenerator, RepeatWrapping, ShaderChunk, ShaderMaterial, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
 
-/** Late-afternoon light over the ocean. */
-export const SUN = new Vector3(-0.74, 0.46, 0.3).normalize();
-export const SUN_COLOR = new Color(1, 0.8, 0.58);
-export const HAZE = new Color(0.62, 0.72, 0.84);
+/** Sunset over the ocean, just after rain. */
+export const SUN = new Vector3(-0.66, 0.27, -0.7).normalize();
+export const SUN_COLOR = new Color(1, 0.62, 0.33);
+export const HAZE = new Color(0.5, 0.43, 0.5);
 
 const SKY = /* glsl */ `
 varying vec2 vUv; uniform vec3 sun; uniform float disc;
@@ -14,18 +14,22 @@ void main(){
   float th=(vUv.y-.5)*3.14159265, ph=(vUv.x-.5)*6.2831853;
   vec3 d=vec3(cos(th)*cos(ph),sin(th),cos(th)*sin(ph));
   float up=max(d.y,0.), s=max(dot(d,sun),0.);
-  vec3 c=mix(vec3(.62,.72,.84),vec3(.20,.42,.78),smoothstep(0.,.22,up));
-  c=mix(c,vec3(.055,.17,.46),smoothstep(.12,.85,up));
-  c+=vec3(1.,.62,.3)*pow(s,5.)*.38*(1.-up*.6)+vec3(1.,.75,.45)*pow(s,40.)*.7;
-  if(d.y>.015){
-    vec2 p=d.xz/(d.y+.09)*1.05+vec2(4.,1.5);
-    float k=fbm(p*.9), dens=smoothstep(.5,.74,k), lit=fbm(p*.9+sun.xz*.22);
-    vec3 cloud=mix(vec3(1.25,1.08,.92),vec3(.5,.56,.68),clamp((lit-.36)*2.6*dens,0.,1.));
-    cloud+=vec3(1.4,.85,.45)*pow(s,8.)*.8*(1.-dens*.6);
-    c=mix(c,cloud,dens*smoothstep(.015,.14,d.y)*.92);
+  float side=dot(normalize(d.xz+1e-4),normalize(sun.xz))*.5+.5; // 1 = toward the sun
+  vec3 low=mix(vec3(.36,.33,.50),vec3(1.5,.66,.26),side*side), mid=mix(vec3(.24,.30,.55),vec3(.66,.46,.50),side*side);
+  vec3 c=mix(low,mid,smoothstep(0.,.2,up)); c=mix(c,vec3(.17,.27,.56),smoothstep(.12,.45,up)); c=mix(c,vec3(.05,.10,.30),smoothstep(.35,1.,up));
+  c+=vec3(1.4,.55,.16)*pow(s,6.)*.28+vec3(1.6,.85,.4)*pow(s,60.)*1.1;
+  if(d.y>.01){
+    vec2 p=d.xz/(d.y+.11)*1.05+vec2(4.,1.5);
+    float k=fbm(p*.8+fbm(p*.35)*.8), dens=smoothstep(.46,.74,k), lit=fbm(p*.8+fbm(p*.35)*.8+sun.xz*.2);
+    float shade=clamp((lit-.34)*2.8*dens,0.,1.);
+    vec3 cloud=mix(mix(vec3(.86,.52,.50),vec3(2.1,.98,.42),side),mix(vec3(.23,.23,.36),vec3(.42,.27,.34),side),shade);
+    cloud+=vec3(1.3,.5,.14)*pow(s,10.)*(1.-dens*.7);
+    c=mix(c,cloud,dens*smoothstep(.01,.12,d.y)*.94);
+    vec2 w=d.xz/(d.y+.05)*vec2(.5,2.2); float ci=smoothstep(.5,.85,fbm(w+9.)); // thin high streaks
+    c+=mix(vec3(.3,.18,.2),vec3(.9,.42,.2),side)*ci*(1.-dens)*smoothstep(.05,.3,d.y)*.5;
   }
-  if(d.y<0.) c=mix(vec3(.62,.72,.84),vec3(.16,.17,.14),smoothstep(0.,-.12,d.y))+vec3(1.,.62,.3)*pow(s,5.)*.2;
-  c+=vec3(1.,.82,.6)*smoothstep(.9994,.9998,s)*disc;
+  if(d.y<0.) c=mix(low,vec3(.07,.065,.075),smoothstep(0.,-.1,d.y));
+  c+=vec3(1.,.66,.36)*smoothstep(.9991,.9996,s)*disc;
   gl_FragColor=vec4(c,1.);
 }`;
 
@@ -56,8 +60,8 @@ export function installHaze() {
   ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogDir=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif';
   ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vFogDir;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear; uniform float fogFar;\n#endif\n#endif';
   ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  { float fd=length(vFogDir); float fk=1.-exp(-pow(fd*.00058,1.35));
-    float fs=pow(max(dot(vFogDir/max(fd,.001),vec3(${v(SUN.x)},${v(SUN.y)},${v(SUN.z)})),0.),4.);
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor+vec3(.36,.2,.07)*fs,fk); }
+  { float fd=length(vFogDir); float fk=1.-exp(-pow(fd*.00062,1.3));
+    float fs=pow(max(dot(vFogDir/max(fd,.001),vec3(${v(SUN.x)},${v(SUN.y)},${v(SUN.z)})),0.),3.);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*.8+vec3(.85,.30,.05)*fs,fk); }
 #endif`;
 }

@@ -1,6 +1,7 @@
 import { stage, stageX } from './stage';
 import type { Input } from '../core/Input';
 import { clamp } from '../core/math';
+import { zone } from './Hud';
 
 /** On-screen controls for phones: analogue steering under the left thumb, nitro, drift and brake under the right. The car accelerates by itself. */
 export class TouchControls {
@@ -34,7 +35,7 @@ export class TouchControls {
       for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => set(false));
     }
     this.nitro = el.querySelector<HTMLElement>('.nitro')!;
-    this.nitro.addEventListener('pointerdown', () => { t.nitro = !t.nitro; });
+    this.nitro.addEventListener('pointerdown', () => { t.nitro = true; });
     el.addEventListener('pointerdown', () => { t.auto = true; }, true);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -43,11 +44,12 @@ export class TouchControls {
     window.addEventListener('touchstart', show, { once: true, passive: true });
   }
   /** The ring around the button is the tank. */
-  tank(level: number, ready: boolean, lit: boolean) {
-    const s = level.toFixed(2) + ready + lit;
+  tank(level: number, ready: boolean, lit: boolean, from = 0, to = 0, stage = 0) {
+    const s = level.toFixed(2) + ready + lit + from.toFixed(2) + stage;
     if (s === this.shown) return;
     this.shown = s;
     this.nitro.style.setProperty('--n', level.toFixed(2));
     this.nitro.classList.toggle('ready', ready); this.nitro.classList.toggle('lit', lit);
+    zone(this.nitro, level, from, to, lit ? stage : 0);
   }
 }

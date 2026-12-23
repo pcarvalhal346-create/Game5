@@ -70,3 +70,24 @@ export function waterMaterial(waves: Texture, depth: Texture, bounds: readonly [
   };
   return m;
 }
+
+/** Road after rain: damp all over, standing water in the dips. Alpha carries wetness to the reflection pass. */
+export function roadMaterial(surface: Surface, extra: MeshStandardMaterialParameters = {}) {
+  const m = pbr(surface, extra);
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = replace(s.vertexShader, [['common', '#include <common>\nvarying vec3 vWP;'], ['begin_vertex', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;']]);
+    s.fragmentShader = replace(s.fragmentShader, [
+      ['common', `#include <common>
+        varying vec3 vWP; float gPool;
+        float rh(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*37.); }
+        float rn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x),mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x),f.y); }`],
+      ['map_fragment', `#include <map_fragment>
+        gPool=smoothstep(.5,.66,rn(vWP.xz*.11)*.55+rn(vWP.xz*.37+7.)*.3+rn(vWP.xz*1.9)*.15);
+        diffuseColor.rgb*=mix(.72,.42,gPool);`],
+      ['roughnessmap_fragment', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor*.52,.05,gPool);'],
+      ['normal_fragment_maps', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,gPool*.94));'],
+      ['dithering_fragment', '#include <dithering_fragment>\ngl_FragColor.a=1.-mix(.42,1.,gPool);'],
+    ]);
+  };
+  return m;
+}

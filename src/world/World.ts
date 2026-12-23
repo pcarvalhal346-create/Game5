@@ -13,7 +13,7 @@ export class World {
   readonly scene = new Scene();
   readonly terrain: Terrain;
   private readonly scenery: Scenery;
-  private readonly sun = new DirectionalLight(SUN_COLOR, 4.6);
+  private readonly sun = new DirectionalLight(SUN_COLOR, 7.5);
 
   constructor(path: TrackPath, renderer: WebGLRenderer) {
     installHaze();

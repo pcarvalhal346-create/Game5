@@ -12,7 +12,7 @@ const PAD: Array<[number, Action]> = [[3, 'camera'], [2, 'reset'], [9, 'pause'],
 export class Input {
   private readonly held = { up: false, down: false, left: false, right: false, hand: false, nitro: false };
   /** `auto`: driving by touch, where the car accelerates by itself unless braking. */
-  readonly touch = { active: false, auto: false, steer: 0, brake: false, drift: false, nitro: false }; // nitro is a tap: it stays on until spent, braked or tapped again
+  readonly touch = { active: false, auto: false, steer: 0, brake: false, drift: false, nitro: false }; // nitro is a pulse per tap, cleared once the race has seen it
   private readonly padPrev = new Uint8Array(20);
   onAction: (a: Action) => void = () => {};
   onGesture: () => void = () => {};

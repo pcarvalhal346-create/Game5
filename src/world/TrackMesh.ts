@@ -4,7 +4,7 @@ import {
 import { TUNING } from '../config/tuning';
 import { GeoBuilder, type P3 } from '../core/GeoBuilder';
 import { mod, noise2 } from '../core/math';
-import { pbr, plain } from '../render/materials';
+import { pbr, plain, roadMaterial } from '../render/materials';
 import type { TrackPath } from '../track/TrackPath';
 import { groundColor, type Terrain } from './Terrain';
 import * as T from './textures';
@@ -35,7 +35,7 @@ export class TrackMesh {
 
     // Asphalt across the full width inside tunnels and on the bridge.
     const y = (i: number, lat: number, up = 0): readonly [number, number] => [lat, p.crossHeight(i, lat) + up];
-    this.add(this.ribbon((i) => [[...y(i, -HW), 0], [...y(i, -HW / 2), 0.25], [...y(i, 0), 0.5], [...y(i, HW / 2), 0.75], [...y(i, HW), 1]], { tile: 16, tint: shade }), pbr(T.asphaltSurface(), { normalScale: new Vector2(0.22, 0.22) }));
+    this.add(this.ribbon((i) => [[...y(i, -HW), 0], [...y(i, -HW / 2), 0.25], [...y(i, 0), 0.5], [...y(i, HW / 2), 0.75], [...y(i, HW), 1]], { tile: 16, tint: shade }), roadMaterial(T.asphaltSurface(), { normalScale: new Vector2(0.11, 0.11) }));
 
     const isGravel = (w: number) => w > HW + TUNING.track.verge + 3;
     const paved = (i: number) => inTunnel(i) || onBridge(i);

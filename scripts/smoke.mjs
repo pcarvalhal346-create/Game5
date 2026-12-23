@@ -31,7 +31,7 @@ const state = (page) => page.evaluate(() => { const g = window.game, c = g.race.
 const skip = (page, seconds) => page.evaluate((s) => { const g = window.game; if (!g.race.autopilot) g.input.poll(g.race.player.car.controls); for (let i = 0; i < s * 120; i++) g.race.step(1 / 120); }, seconds);
 
 /** Screenshot of the current moment (the race loop only draws one frame in ten here). */
-const picture = async (page, name) => { await page.evaluate(() => { for (let i = 0; i < 10; i++) window.game.pipeline.render(0.4); }); await page.screenshot({ path: `screenshots/${name}.png` }); };
+const picture = async (page, name) => { await page.evaluate(() => { for (let i = 0; i < 10; i++) window.game.pipeline.render(window.game.race.phase === "attract" ? 0 : 0.4); }); await page.screenshot({ path: `screenshots/${name}.png` }); };
 
 async function desktop() {
   const { ctx, page, errors } = await open({ viewport: { width: 960, height: 540 } });
@@ -133,7 +133,15 @@ async function iphone() {
   await page.tap('[data-a=garage]'); await page.waitForTimeout(200); await picture(page, 'iphone-garage');
   const fits = await page.evaluate(() => { const m = document.querySelector('#menu'); return m.scrollHeight <= m.clientHeight + 1; });
   check('garage fits the phone', fits);
+  await page.tap('[data-a=workshop]'); await page.waitForTimeout(150);
+  for (const p of ['wing', 'rims', 'neon', 'finish']) await page.tap(`[data-p=${p}]`);
+  await picture(page, 'iphone-tuning');
+  check('tuning parts are fitted and saved, and the panel fits', await page.evaluate(() => { const t = JSON.parse(localStorage.getItem('atlantic-rush-96')).tune, m = document.querySelector('#menu'); return t.wing === 1 && t.rims === 1 && t.neon === 2 && t.finish === 1 && m.scrollHeight <= m.clientHeight + 1; }));
+  await page.tap('[data-a=garage]'); await page.waitForTimeout(150);
   await page.tap('[data-a=quit]');
+  await page.tap('button[data-a=steer]');
+  check('steering can be automatic', await page.evaluate(() => window.game.race.guided));
+  await page.tap('button[data-a=steer]');
   await page.tap('button[data-a=start]');
   await skip(page, 3.3);
   const cdp = await ctx.newCDPSession(page);
@@ -153,8 +161,11 @@ async function iphone() {
   const n = await page.evaluate(() => { const c = window.game.race.player.car; return [c.boosting, c.controls.throttle, c.nitro.toFixed(2)]; });
   check('one tap fires nitro', n[0] && n[1] === 1, n.join(' '));
   await picture(page, 'iphone-nitro');
+  await page.evaluate(() => { const c = window.game.race.player.car; if (c.zoneTo) c.nitro = c.zoneTo - 0.01; });
+  await page.tap('#touch .nitro'); await page.waitForTimeout(400);
+  check('a second tap in the zone is a perfect nitro', await page.evaluate(() => window.game.race.player.car.stage === 1));
   await skip(page, 4); await page.waitForTimeout(500);
-  check('nitro switches off when the tank is empty', await page.evaluate(() => !window.game.input.touch.nitro));
+  check('nitro switches off when the tank is empty', await page.evaluate(() => !window.game.race.player.car.boosting));
   const pedal = { ...(await box('#touch .brake')), id: 1 }, fast = (await state(page)).kmh;
   await touch('touchStart', [pedal]); await page.waitForTimeout(300); await skip(page, 1);
   const slowed = await page.evaluate(() => { const c = window.game.race.player.car; return { kmh: c.kmh, gas: c.controls.throttle }; });

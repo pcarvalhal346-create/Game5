@@ -4,6 +4,7 @@ import type { TrackPath } from '../track/TrackPath';
 import { collideCars, Vehicle } from '../vehicle/Vehicle';
 import { AIDriver } from '../ai/AIDriver';
 import { RacingLine } from '../ai/RacingLine';
+import { makeBottles, type Bottle } from '../track/stunts';
 
 const R = TUNING.race;
 export type Level = keyof typeof TUNING.ai.levels;
@@ -31,6 +32,8 @@ export interface RaceEvents {
   onCount?(n: number): void; // 3, 2, 1, 0 = GO
   onLap?(e: Entrant, lapTime: number, best: boolean): void;
   onOvertake?(e: Entrant): void;
+  onTakedown?(e: Entrant, victim: Entrant): void;
+  onBottle?(e: Entrant): void;
   onCheckpoint?(e: Entrant): void;
   onFinish?(e: Entrant): void;
 }
@@ -49,6 +52,11 @@ export class RaceManager {
   autopilot = false;
   /** The human has no throttle pedal: the car also slows by itself for tight bends. */
   cruise = false;
+  /** Automatic steering: the car follows the road and the wheel only picks a lane. */
+  guided = false;
+  private lane = 0;
+  readonly bottles: Bottle[];
+  takedowns = 0; stunts = 0;
   level: Level = 'normal';
   events: RaceEvents = {};
   private readonly ahead = new Int8Array((R.opponents + 1) ** 2); // last known sign of progress(i) - progress(j)
@@ -56,6 +64,7 @@ export class RaceManager {
 
   constructor(readonly path: TrackPath) {
     this.line = new RacingLine(path);
+    this.bottles = makeBottles(path);
     for (let i = 0; i <= R.opponents; i++) {
       const car = new Vehicle(path);
       this.cars.push(car);
@@ -82,7 +91,8 @@ export class RaceManager {
       Object.assign(e, { lap: 0, checkpoint: 1, progress: s, prevS: e.car.hit.s, lapStart: 0, lastLap: 0, bestLap: 0, finishTime: 0, place: slot + 1 });
     });
     this.ahead.fill(0); this.passed.fill(0);
-    this.time = 0; this.wrongWay = 0;
+    this.time = 0; this.wrongWay = 0; this.lane = 0; this.takedowns = this.stunts = 0;
+    for (const b of this.bottles) b.wait = 0;
     this.rank();
   }
 
@@ -137,12 +147,18 @@ export class RaceManager {
     player.car.assist = this.autopilot || this.phase !== 'racing' ? 0 : 1;
     const c0 = player.car, v0 = c0.speed;
     c0.ease = 0;
-    if (this.cruise && c0.assist && !c0.drifting && !c0.controls.handbrake) {
+    c0.wheel = this.guided && c0.assist ? this.steerFor(dt) : null;
+    if ((this.cruise || this.guided) && c0.assist && !c0.airborne && c0.assist && !c0.drifting && !c0.controls.handbrake) {
       const safe = this.line.speed[this.path.indexAt(c0.hit.s + v0 * 0.25)] * TUNING.vehicle.easeMargin;
       c0.ease = clamp((v0 - safe) / 8, 0, 1);
     }
-    for (const car of this.cars) car.step(dt);
-    for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) collideCars(this.cars[i], this.cars[j]);
+    for (const car of this.cars) {
+      const out = car.wreck > 0;
+      car.step(dt);
+      if (out && car.wreck <= 0) this.rejoin(car);
+    }
+    for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) { const hit = collideCars(this.cars[i], this.cars[j]); if (i === 0 && hit >= 0 && this.phase === 'racing') this.takedown(this.entrants[j], hit); }
+    this.pickUp(dt);
     if (this.phase === 'attract') return;
     for (const e of this.entrants) this.track(e);
     this.rank();
@@ -152,6 +168,49 @@ export class RaceManager {
     this.wrongWay = back ? this.wrongWay + dt : 0;
   }
 
+  private steerFor(dt: number) {
+    const e = this.player, car = e.car, c = car.controls;
+    this.lane = clamp(this.lane + c.steer * TUNING.stunt.lane * dt, -12, 12);
+    const line = this.line.offset[car.hit.index], room = TUNING.track.halfWidth - 1.6;
+    this.lane = clamp(this.lane, -room - line, room - line); // full lock always reaches the edge
+    if (!c.steer) this.lane *= 1 - 0.18 * dt;
+    if (c.handbrake && !car.drifting) { const k = this.path.curvatureAt(car.hit.s + 12 + car.speed * 0.3); if (Math.abs(k) > 0.004) return Math.sign(k); }
+    return e.ai.aim(this.lane);
+  }
+
+  /** Contact with a rival wrecks them if the player hits hard enough for what they are doing. */
+  private takedown(victim: Entrant, hit: number) {
+    const a = this.player.car, b = victim.car, T = TUNING.stunt;
+    if (b.shield > 0 || victim.finishTime) return;
+    if (!(a.whirl > 0 || (a.boosting && a.stage === 2) || hit > (a.boosting ? T.swipe : T.ram))) return;
+    // Being rammed from behind is not the player's takedown.
+    const ahead = (b.x - a.x) * Math.sin(a.heading) - (b.z - a.z) * Math.cos(a.heading);
+    if (ahead < -2.4 && a.whirl <= 0) return;
+    const side = (b.x - a.x) * Math.cos(a.heading) + (b.z - a.z) * Math.sin(a.heading) < 0 ? -1 : 1;
+    b.crash(side);
+    a.charge(TUNING.nitro.takedown);
+    this.takedowns++;
+    this.events.onTakedown?.(this.player, victim);
+  }
+  private rejoin(car: Vehicle) {
+    this.respawn(car);
+    car.shield = TUNING.stunt.shield;
+    car.vx = Math.sin(car.heading) * 24; car.vz = -Math.cos(car.heading) * 24;
+  }
+
+  private pickUp(dt: number) {
+    for (const b of this.bottles) {
+      if (b.wait > 0) { b.wait -= dt; continue; }
+      for (const e of this.entrants) {
+        const c = e.car, dx = c.x - b.x, dz = c.z - b.z;
+        if (dx * dx + dz * dz > 4.4 || Math.abs(c.y + 0.7 - b.y) > 1.9 || c.wreck > 0) continue;
+        b.wait = 7; c.charge(TUNING.nitro.bottle);
+        this.events.onBottle?.(e);
+        break;
+      }
+    }
+  }
+
   /** Slipstream and overtakes, the two ways of earning nitro from other cars. */
   private duels(dt: number) {
     const n = this.entrants.length, T = TUNING.nitro, L = this.path.length;
@@ -159,7 +218,7 @@ export class RaceManager {
       const e = this.entrants[i], a = e.car;
       let wake = 0;
       for (let j = 0; j < n; j++) {
-        if (i === j) continue;
+        if (i === j || this.cars[j].wreck > 0) continue;
         const o = this.entrants[j], b = o.car, k = i * n + j;
         const gap = mod(b.hit.s - a.hit.s + L / 2, L) - L / 2;
         if (gap > 4 && gap < T.draftRange && a.forward > 25 && b.forward > 20 && Math.abs(b.hit.lat - a.hit.lat) < T.draftWidth) wake = 1;

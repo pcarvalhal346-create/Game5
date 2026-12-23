@@ -19,6 +19,19 @@ export class AIDriver {
 
   reset() { this.pass = 0; this.stuck = 0; this.needsReset = false; }
 
+  /** Steering that follows the racing line, moved sideways by `shift` metres. */
+  aim(shift: number) {
+    const { car, path } = this, v = Math.max(0, car.forward);
+    const li = (car.hit.index + Math.round((A.lookBase + v * A.lookSpeed) / path.ds)) % path.n, room = TUNING.track.halfWidth - 1.4;
+    path.pointAt(li * path.ds, clamp(this.line.offset[li] + shift, -room, room), this.target);
+    const dx = this.target.x - car.x, dz = this.target.z - car.z;
+    const nose = car.drifting ? Math.atan2(car.vx, -car.vz) : car.heading;
+    const angle = wrapAngle(Math.atan2(dx, -dz) - nose);
+    const yaw = (2 * Math.max(v, 4) * Math.sin(angle)) / Math.max(4, Math.hypot(dx, dz));
+    const maxYaw = Math.min(Math.max(v, 4) / V.minTurnRadius, (V.latGrip * 0.96) / Math.max(v, 1));
+    return clamp(yaw / maxYaw, -1, 1);
+  }
+
   /** @param pace speed multiplier from the race manager (light rubber-banding) */
   update(dt: number, cars: readonly Vehicle[], pace: number) {
     const { car, path } = this;
@@ -30,7 +43,7 @@ export class AIDriver {
     let want = 0, slow = Infinity;
     const lineLat = this.line.offset[idx];
     for (const o of cars) {
-      if (o === car) continue;
+      if (o === car || o.wreck > 0) continue;
       const gap = mod(o.hit.s - car.hit.s + L / 2, L) - L / 2;
       if (gap < -4.5 || gap > A.passDistance) continue;
       if (Math.abs(o.hit.lat - car.hit.lat) > 4.5 && gap > 5) continue;
@@ -44,16 +57,8 @@ export class AIDriver {
     }
     this.pass = damp(this.pass, want, want ? 2.6 : 1.1, dt);
 
-    const look = A.lookBase + v * A.lookSpeed;
-    const li = (idx + Math.round(look / path.ds)) % path.n;
-    const room = TUNING.track.halfWidth - 1.4;
-    path.pointAt(li * path.ds, clamp(this.line.offset[li] + this.pass, -room, room), this.target);
-    const dx = this.target.x - car.x, dz = this.target.z - car.z;
-    const angle = wrapAngle(Math.atan2(dx, -dz) - car.heading);
-    const yaw = (2 * Math.max(v, 4) * Math.sin(angle)) / Math.max(4, Math.hypot(dx, dz));
-    const maxYaw = Math.min(Math.max(v, 4) / V.minTurnRadius, (V.latGrip * 0.96) / Math.max(v, 1));
     const c = car.controls;
-    c.steer = clamp(yaw / maxYaw, -1, 1);
+    c.steer = this.aim(this.pass);
     c.handbrake = false;
 
     const ahead = (idx + Math.round((v * 0.18) / path.ds)) % path.n;

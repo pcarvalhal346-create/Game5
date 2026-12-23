@@ -11,3 +11,16 @@ export const CARS: readonly CarSpec[] = [
 export const carStats = (c: CarSpec): Array<[string, number]> => [
   ['VELOCIDADE', 0.6 + (c.top - 1) * 2.6], ['ACELERAÇÃO', 0.6 + (c.power - 1) * 2.6], ['ADERÊNCIA', 0.6 + (c.grip - 1) * 4], ['NITRO', 0.6 + (c.nitro - 1) * 0.8],
 ];
+
+/** Workshop choices; purely visual. Each value is an index into its list. */
+export const TUNING_PARTS = {
+  wing: ['ORIGINAL', 'GT', 'DUPLA', 'DISCRETA'],
+  rims: ['TURBINA', 'ESTRELA', 'RAIOS', 'DISCO'],
+  neon: ['DESLIGADO', 'CIANO', 'ROXO', 'LARANJA', 'VERDE', 'VERMELHO'],
+  look: ['LISTRA', 'RASGO', 'LISO'],
+  finish: ['BRILHANTE', 'MATE', 'CROMADO'],
+} as const;
+export type Part = keyof typeof TUNING_PARTS;
+export type Tune = Record<Part, number>;
+export const PART_NAMES: Record<Part, string> = { wing: 'ASA', rims: 'JANTES', neon: 'NÉON', look: 'DECORAÇÃO', finish: 'PINTURA' };
+export const STOCK: Tune = { wing: 0, rims: 0, neon: 1, look: 1, finish: 0 };

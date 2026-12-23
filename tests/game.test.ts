@@ -137,7 +137,7 @@ describe('race', () => {
     if (process.env.INFO) throw new Error(JSON.stringify(info));
     expect(counts).toEqual([3, 2, 1, 0]);
     expect(laps).toBe(12);
-    expect(resets).toBe(0);
+    expect(resets - r.takedowns).toBe(0); // a wrecked rival rejoins; nobody may get stuck
     expect(offroad / frames).toBeLessThan(0.03);
     expect(r.ranking.map((e) => e.place)).toEqual([1, 2, 3, 4]);
     for (const e of r.entrants) { expect(e.bestLap).toBeGreaterThan(45); expect(e.bestLap).toBeLessThan(95); }

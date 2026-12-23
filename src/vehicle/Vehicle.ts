@@ -1,10 +1,12 @@
 import { TUNING } from '../config/tuning';
 import { approach, clamp, damp, lerp, wrapAngle } from '../core/math';
+import { liftByRamp, type Ramp } from '../track/stunts';
 import { newHit, type TrackPath } from '../track/TrackPath';
 
 const V = TUNING.vehicle;
 const C = TUNING.collision;
 const N = TUNING.nitro;
+const S = TUNING.stunt;
 
 export interface Controls {
   throttle: number; // 0..1
@@ -49,7 +51,18 @@ export class Vehicle {
   nitroGain = 1;
   nitro = 0; // tank, 0..1
   boosting = false;
-  spent = false; // ran dry: needs a new press before it lights again
+  stage = 0; // 0 normal burn, 1 perfect, 2 shockwave
+  zoneFrom = 0; zoneTo = 0; // tank levels where a second tap is perfect; both 0 when there is no chance
+  private burning = 0; private fullStart = false; private pressed = false;
+  // Stunts. The body turns for show only: heading and grip follow the normal rules.
+  trick: 'none' | 'roll' | 'spin' | 'flat' = 'none';
+  trickSide = 1; trickTime = 0; trickLength = 1;
+  airTime = 0;
+  whirl = 0; private whirlRest = 0; private handTap = 9; private handPrev = false; // 360 on the ground
+  wreck = 0; shield = 0; // seconds
+  private ramp: Ramp | null = null;
+  /** Set by automatic steering; null when the driver holds the wheel. */
+  wheel: number | null = null;
   boost = 0; // smoothed, for the push and the visuals
   wake = 0; // 0..1, how deep in another car's slipstream (set by the race)
   ease = 0; // 0..1, automatic lift and light braking before tight bends (phones)
@@ -58,6 +71,9 @@ export class Vehicle {
   impact = 0; impactX = 0; impactZ = 0;
   shifted = false;
   ignited = false;
+  staged = false; // reached a better burn
+  landed = 0; // seconds in the air
+  whirled = false;
   readonly hit = newHit();
   // Previous state for render interpolation.
   px = 0; py = 0; pz = 0; pHeading = 0;
@@ -76,7 +92,7 @@ export class Vehicle {
     this.heading = this.path.headingAt(s);
     this.vx = this.vz = this.vy = this.yawRate = this.steer = this.forward = this.slip = 0;
     this.accelLat = this.accelLong = 0;
-    this.grip = 1; this.driftDir = 0; this.driftTime = 0; this.gear = 1; this.rpm = 1000; this.shiftTimer = 0; this.impact = 0; this.shifted = this.ignited = false; this.boosting = this.spent = false; this.boost = this.wake = this.ease = 0; this.airborne = false;
+    this.grip = 1; this.driftDir = 0; this.driftTime = 0; this.gear = 1; this.rpm = 1000; this.shiftTimer = 0; this.impact = 0; this.shifted = this.ignited = false; this.boosting = this.staged = this.whirled = this.pressed = this.handPrev = false; this.stage = this.zoneFrom = this.zoneTo = this.airTime = this.landed = this.whirl = this.whirlRest = this.wreck = this.shield = 0; this.trick = 'none'; this.ramp = null; this.wheel = null; this.boost = this.wake = this.ease = 0; this.airborne = false;
     this.path.query(this.x, this.z, -1, this.hit);
     this.y = this.hit.y;
     this.savePrevious();
@@ -87,9 +103,12 @@ export class Vehicle {
   step(dt: number) {
     this.savePrevious();
     const c = this.controls;
+    if (this.shield > 0) this.shield -= dt;
+    if (this.wreck > 0) { this.wreck = Math.max(0, this.wreck - dt); c.throttle = c.brake = c.steer = 0; c.handbrake = c.nitro = false; }
+    const steer = this.wheel ?? c.steer;
     const surf = TUNING.surface[this.hit.surface];
-    const rate = Math.abs(c.steer) > Math.abs(this.steer) && c.steer * this.steer >= 0 ? V.steerIn : V.steerOut;
-    this.steer = damp(this.steer, c.steer, rate * lerp(1, V.steerCalm, clamp(this.speed / 62, 0, 1)), dt);
+    const rate = Math.abs(steer) > Math.abs(this.steer) && steer * this.steer >= 0 ? V.steerIn : V.steerOut;
+    this.steer = damp(this.steer, steer, rate * lerp(1, V.steerCalm, clamp(this.speed / 62, 0, 1)), dt);
 
     let fx = Math.sin(this.heading), fz = -Math.cos(this.heading);
     let vf = this.vx * fx + this.vz * fz;
@@ -98,13 +117,11 @@ export class Vehicle {
     const av = Math.abs(vf);
 
     // ── Longitudinal ──
-    if (!c.nitro) this.spent = false; else if (this.boosting && this.nitro <= 0) this.spent = true;
-    const lit = c.nitro && !this.spent && c.brake < 0.1 && vf > 2 && this.nitro > (this.boosting ? 0 : N.min);
-    if (lit && !this.boosting) this.ignited = true;
-    this.boosting = lit;
+    const lit = this.ignition(dt, vf), burn = N.stages[this.stage];
+    this.whirling(dt, vf);
     this.boost = damp(this.boost, lit ? 1 : 0, lit ? 9 : 5, dt);
-    if (lit) this.nitro = Math.max(0, this.nitro - N.burn * dt);
-    else if (vf > 10) this.charge(dt * (N.trickle + N.draft * this.wake + (this.driftDir ? N.drift * clamp(Math.abs(this.slip) / 0.35, 0, 1.2) : 0)));
+    if (lit) this.nitro = Math.max(0, this.nitro - burn.burn * dt);
+    else if (vf > 10) this.charge(dt * (N.trickle + N.draft * this.wake + (this.driftDir ? N.drift * clamp(Math.abs(this.slip) / 0.35, 0, 1.2) : 0) + (this.airborne ? N.air : 0)));
 
     const reversing = c.brake > 0.1 && vf < 0.8 && c.throttle < 0.1;
     let engine = 0;
@@ -112,13 +129,14 @@ export class Vehicle {
     const gas = c.throttle * (1 - Math.min(1, this.ease * 2)), stop = Math.max(c.brake, reversing ? 0 : this.ease * V.easeBrake);
     if (gas > 0 && this.shiftTimer <= 0) engine = gas * Math.min(V.maxAccel, (V.power * lerp(1, this.topScale ** 2, clamp(av / 60, 0, 1))) / Math.max(av, 1)) * this.powerScale * (vf < -0.5 ? 1.6 : 1);
     let a = engine * lerp(surf.grip, 1, 0.35);
-    if (!reversing && vf > 0) a += N.push * this.boost * clamp((N.top * this.topScale - vf) / 14, 0, 1) * surf.grip;
+    if (!reversing && vf > 0) a += burn.push * this.boost * clamp((burn.top * this.topScale - vf) / 14, 0, 1) * surf.grip;
     if (reversing) a = vf > -V.reverseMax ? -V.reverseAccel * c.brake : 0;
     let resist = V.rolling + (V.airDrag / (this.topScale * this.topScale)) * vf * vf * lerp(1, N.draftDrag, this.wake) + surf.drag * clamp(av / 14, 0, 1) * (0.4 + av / 45);
     if (c.throttle < 0.05 && !reversing) resist += V.engineBrake * clamp(av / 8, 0, 1);
     if (stop > 0 && !reversing) resist += V.brake * stop * surf.grip;
     if (c.handbrake) resist += V.handbrake * (this.driftDir ? 0.45 : 1);
-    if (this.airborne) { a = 0; resist = 0; }
+    if (this.wreck > 0) resist += 13;
+    if (this.airborne) { a *= this.boosting ? 0.5 : 0; resist = 0; }
     const before = vf;
     vf += a * dt;
     vf = approach(vf, 0, Math.min(Math.abs(vf), resist * dt));
@@ -127,9 +145,9 @@ export class Vehicle {
     const slip = speed > 3 ? Math.atan2(-vl, Math.max(0.01, Math.abs(vf))) : 0;
     this.slip = slip;
     if (!this.driftDir) {
-      const kick = c.handbrake && Math.abs(c.steer) > 0.25;
+      const kick = c.handbrake && Math.abs(steer) > 0.25 && this.whirl <= 0;
       if (kick && vf > V.driftMinSpeed && !this.airborne) {
-        this.driftDir = Math.sign(c.steer) || 1;
+        this.driftDir = Math.sign(steer) || 1;
         this.driftTime = 0;
       }
     } else {
@@ -166,8 +184,13 @@ export class Vehicle {
         // Self-aligning term keeps a sliding car from spinning on.
         const wanted = this.steer * maxYaw * Math.sign(vf || 1) - slip * (1 - this.grip) * 3 * Math.sign(vf || 1);
         const limit = maxYaw * 1.05;
-        this.yawRate = damp(this.yawRate, clamp(wanted + this.help(vf, c.steer), -limit, limit), V.yawResponse, dt);
+        this.yawRate = damp(this.yawRate, clamp(wanted + this.help(vf, steer), -limit, limit), V.yawResponse, dt);
       }
+    } else {
+      // In the air the flight path bends gently with the road, so a jump always lands on it.
+      const turn = this.path.curvatureAt(this.hit.s) * vf + wrapAngle(this.hit.heading - this.heading) * 0.8 + this.steer * 0.12;
+      this.yawRate = damp(this.yawRate, turn, 6, dt);
+      vl += this.yawRate * vf * dt - vl * 3 * dt; // velocity turns with the nose
     }
     this.heading = wrapAngle(this.heading + this.yawRate * dt);
     // Rebuild world velocity from the axes used above.
@@ -178,17 +201,22 @@ export class Vehicle {
     this.z += this.vz * dt;
     this.path.query(this.x, this.z, this.hit.index, this.hit);
     this.collideWalls();
+    const was = this.ramp;
+    this.ramp = this.wreck > 0 ? null : liftByRamp(this.hit);
 
     // ── Vertical: follow the ground, leave it over sharp crests ──
     const ground = this.hit.y;
     this.vy -= V.gravity * dt;
     this.y += this.vy * dt;
     if (this.y <= ground + (this.airborne ? 0 : V.snap)) {
-      if (this.airborne && this.vy < -4) this.impact = Math.max(this.impact, 1.5);
+      if (this.airborne) { if (this.vy < -4) this.impact = Math.max(this.impact, 1.5); if (this.airTime > 0.45) this.landed = this.airTime; this.trick = 'none'; }
       this.y = ground;
-      this.vy = (ground - this.py) / dt;
-      this.airborne = false;
-    } else this.airborne = true;
+      this.vy = clamp((ground - this.py) / dt, -30, S.lift); // clamped: driving into the side of a ramp hops, it does not launch
+      this.airborne = false; this.airTime = 0;
+    } else {
+      if (!this.airborne && was && !this.ramp) this.takeOff(was, ground, c.handbrake);
+      this.airborne = true; this.airTime += dt; this.trickTime += dt;
+    }
 
     fx = Math.sin(this.heading); fz = -Math.cos(this.heading);
     this.forward = this.vx * fx + this.vz * fz;
@@ -197,9 +225,57 @@ export class Vehicle {
     this.load = damp(this.load, this.shiftTimer > 0 ? 0 : reversing ? c.brake * 0.6 : c.throttle, 12, dt);
   }
 
+  /** Reads nitro taps: burn, perfect, shockwave. Braking or an empty tank puts it out. */
+  private ignition(dt: number, vf: number) {
+    const tap = this.controls.nitro && !this.pressed;
+    this.pressed = this.controls.nitro;
+    if (this.boosting) {
+      this.burning += dt;
+      if (tap && this.fullStart && this.burning < N.quick) { this.stage = 2; this.staged = true; this.zoneFrom = this.zoneTo = 0; this.fullStart = false; }
+      else if (tap && this.zoneTo) {
+        if (this.nitro >= this.zoneFrom - 0.02 && this.nitro <= this.zoneTo + 0.02) { this.stage = 1; this.staged = true; }
+        this.zoneFrom = this.zoneTo = 0; // one chance per burn
+      } else if (this.nitro < this.zoneFrom - 0.02) this.zoneFrom = this.zoneTo = 0;
+      this.boosting = this.nitro > 0 && this.controls.brake < 0.1 && vf > -1 && this.wreck <= 0;
+      if (!this.boosting) this.zoneFrom = this.zoneTo = 0;
+    } else if (tap && this.nitro > N.min && this.controls.brake < 0.1 && vf > -1) {
+      this.boosting = this.ignited = true; this.stage = 0; this.burning = 0;
+      this.fullStart = this.nitro >= N.full;
+      this.zoneFrom = this.nitro * N.zone[0]; this.zoneTo = this.nitro * N.zone[1];
+    }
+    return this.boosting;
+  }
+
+  /** Two quick taps on DRIFT spin the car once around; it knocks rivals away meanwhile. */
+  private whirling(dt: number, vf: number) {
+    const tap = this.controls.handbrake && !this.handPrev;
+    this.handPrev = this.controls.handbrake;
+    this.handTap += dt;
+    if (this.whirl > 0) this.whirl = Math.max(0, this.whirl - dt);
+    if (this.whirlRest > 0) this.whirlRest -= dt;
+    if (!tap) return;
+    if (this.handTap < S.tapGap && this.whirlRest <= 0 && vf > 18 && !this.airborne) {
+      this.whirl = S.whirl; this.whirlRest = S.whirlRest; this.whirled = true; this.driftDir = 0;
+      this.trickSide = Math.sign(this.steer) || 1;
+      this.charge(N.whirl);
+    }
+    this.handTap = 0;
+  }
+
+  /** Chooses the stunt and times it to end just before the wheels touch down. */
+  private takeOff(r: Ramp, ground: number, hand: boolean) {
+    const drop = Math.max(0, this.y - ground), flight = (this.vy + Math.sqrt(this.vy * this.vy + 2 * V.gravity * drop)) / V.gravity;
+    this.trickTime = 0; this.trickLength = Math.max(0.35, flight * 0.88);
+    this.trick = flight < 0.55 ? 'none' : r.roll ? 'roll' : hand || Math.abs(this.steer) > 0.45 ? 'spin' : 'flat';
+    this.trickSide = r.roll || Math.sign(this.steer) || 1;
+  }
+
+  /** Throws the car out of the race for a moment. */
+  crash(side: number) { this.wreck = S.wreck; this.trickSide = side; this.boosting = false; this.driftDir = 0; this.zoneFrom = this.zoneTo = 0; }
+
   /** Extra yaw rate that keeps an untrained hand on the road without steering for it. */
   private help(vf: number, steer: number) {
-    if (!this.assist || vf < 12) return 0;
+    if (!this.assist || this.wheel !== null || vf < 12) return 0;
     const h = this.hit, stray = wrapAngle(h.heading - this.heading);
     if (Math.abs(stray) > 0.7) return 0;
     const free = 1 - Math.min(1, Math.abs(steer) * 1.6);
@@ -269,11 +345,13 @@ export class Vehicle {
   }
 }
 
-/** Two circles per car (front / rear axle); equal-mass impulse with separation. */
+/** Two circles per car (front / rear axle); equal-mass impulse with separation. Returns the closing speed, or -1 without contact. */
 export function collideCars(a: Vehicle, b: Vehicle) {
+  let hardest = -1;
+  if (a.wreck > 0 || b.wreck > 0 || Math.abs(a.y - b.y) > 1.3) return hardest;
   const dx = b.x - a.x, dz = b.z - a.z;
   const reach = (C.carAxle + C.carRadius) * 2;
-  if (dx * dx + dz * dz > reach * reach) return;
+  if (dx * dx + dz * dz > reach * reach) return hardest;
   for (let i = -1; i <= 1; i += 2) for (let j = -1; j <= 1; j += 2) {
     const oax = Math.sin(a.heading) * C.carAxle * i, oaz = -Math.cos(a.heading) * C.carAxle * i;
     const obx = Math.sin(b.heading) * C.carAxle * j, obz = -Math.cos(b.heading) * C.carAxle * j;
@@ -285,6 +363,7 @@ export function collideCars(a: Vehicle, b: Vehicle) {
     a.x -= nx * pen * 0.5; a.z -= nz * pen * 0.5;
     b.x += nx * pen * 0.5; b.z += nz * pen * 0.5;
     const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+    hardest = Math.max(hardest, rel);
     if (rel <= 0) continue;
     const imp = (rel * (1 + C.carBounce)) / 2;
     a.vx -= nx * imp; a.vz -= nz * imp;
@@ -292,4 +371,5 @@ export function collideCars(a: Vehicle, b: Vehicle) {
     const cx = a.x + oax + nx * C.carRadius, cz = a.z + oaz + nz * C.carRadius;
     if (rel > 0.8) { a.hitAt(rel, cx, cz); b.hitAt(rel, cx, cz); }
   }
+  return hardest;
 }
