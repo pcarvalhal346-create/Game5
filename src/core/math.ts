@@ -38,3 +38,12 @@ export function noise2(x: number, y: number) {
   return lerp(lerp(hash(xi, yi), hash(xi + 1, yi), u), lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u), v) * 2 - 1;
 }
 export const fbm = (x: number, y: number) => noise2(x, y) * 0.55 + noise2(x * 2.1 + 9, y * 2.1) * 0.28 + noise2(x * 4.3, y * 4.3 + 5) * 0.17;
+
+/** Interpolates a table of rows keyed by their first column. */
+export function keyed(rows: readonly (readonly number[])[], at: number, out: number[]) {
+  let i = 0;
+  while (i < rows.length - 2 && at > rows[i + 1][0]) i++;
+  const a = rows[i], b = rows[i + 1], t = clamp((at - a[0]) / (b[0] - a[0]), 0, 1);
+  for (let k = 1; k < a.length; k++) out[k - 1] = lerp(a[k], b[k], t);
+  return out;
+}

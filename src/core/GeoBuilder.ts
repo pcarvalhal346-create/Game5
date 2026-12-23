@@ -14,6 +14,10 @@ export class GeoBuilder {
   /** When set, faces are flipped if needed so they point away from this point. */
   center: P3 | null = null;
 
+  private tx = 0; private ty = 0; private tz = 0; private cos = 1; private sin = 0;
+  /** Everything added from now on is turned around Y and moved here. */
+  place(x = 0, y = 0, z = 0, turn = 0) { this.tx = x; this.ty = y; this.tz = z; this.cos = Math.cos(turn); this.sin = Math.sin(turn); return this; }
+  get empty() { return !this.pos.length; }
   color(hex: number) { this.c.set(hex); return this; }
   map(fn: UVFn | null) { this.uvFn = fn ?? NO_UV; return this; }
 
@@ -32,7 +36,7 @@ export class GeoBuilder {
       }
     }
     pts.forEach((p, i) => {
-      this.pos.push(...p);
+      this.pos.push(this.tx + p[0] * this.cos + p[2] * this.sin, this.ty + p[1], this.tz - p[0] * this.sin + p[2] * this.cos);
       this.uv.push(...(tex ? tex[i] : this.uvFn(p, n)));
       this.col.push(this.c.r, this.c.g, this.c.b);
     });
