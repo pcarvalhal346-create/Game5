@@ -1,4 +1,5 @@
 import { CustomBlending, DoubleSide, MeshStandardMaterial, OneFactor, SrcAlphaFactor, ZeroFactor, type Material, type MeshStandardMaterialParameters, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { theme } from './atmosphere';
 import type { Surface } from '../world/textures';
 
 export const clock = { value: 0 }; // seconds, shared by wind and water
@@ -51,12 +52,18 @@ export function groundMaterial(grass: Surface, rock: Surface) {
 export function plantMaterial(map: Texture, alphaMap: Texture) {
   const m = new MeshStandardMaterial({ map, alphaMap, alphaTest: 0.42, side: DoubleSide, vertexColors: true, roughness: 0.85, envMapIntensity: 0.7 });
   return patch(m, 'plant', (s) => {
-    s.uniforms.uTime = clock;
+    s.uniforms.uTime = clock; s.uniforms.uSun = { value: theme.sun };
     s.vertexShader = replace(s.vertexShader, [['common', '#include <common>\nuniform float uTime;'], ['begin_vertex', `#include <begin_vertex>
       #ifdef USE_INSTANCING
       { vec3 o=instanceMatrix[3].xyz; float w=max(position.y,0.)*.014; transformed.x+=sin(uTime*1.7+o.x*.21+position.y*.4)*w; transformed.z+=cos(uTime*1.3+o.z*.19+position.x*.5)*w; }
       #endif`]]);
-    s.fragmentShader = replace(s.fragmentShader, [['normal_fragment_begin', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);']]);
+    s.fragmentShader = replace(s.fragmentShader, [
+      ['normal_fragment_begin', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);'],
+      // Leaves between the camera and the low sun let its light through.
+      ['common', '#include <common>\nuniform vec3 uSun;'],
+      ['emissivemap_fragment', `#include <emissivemap_fragment>
+        float through=max(dot(-normalize(vViewPosition),normalize((viewMatrix*vec4(uSun,0.)).xyz)),0.);
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(3.4,2.5,.9)*(pow(through,5.)*.85+through*.12);`]]);
   });
 }
 

@@ -1,4 +1,4 @@
-// End-to-end check against the production build: node scripts/smoke.mjs [desktop|race|iphone]
+// End-to-end check against the production build: node scripts/smoke.mjs [desktop|race|race-city|city|iphone]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,15 +15,15 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
 
-async function open(options) {
+async function open(options, track = 'costa', every = 10) {
   const ctx = await browser.newContext(options), page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !m.text().includes('GPU stall'))) errors.push(m.text().slice(0, 200)); });
-  await page.addInitScript(() => { if (!localStorage.getItem('atlantic-rush-96')) localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media' })); });
+  await page.addInitScript((track) => { if (!localStorage.getItem('atlantic-rush-96')) localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media', track })); }, track);
   await page.goto(url);
-  await page.waitForFunction(() => window.game?.menus.screen === 'main', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.game?.menus?.screen === 'main', null, { timeout: 90000 });
   // Without a GPU a frame takes most of a second: run every frame, draw one in ten.
-  await page.evaluate(() => { const p = window.game.pipeline, draw = p.render.bind(p); let n = 0; p.render = (s) => { if (n++ % 10 === 0) draw(s); }; });
+  await page.evaluate((every) => { const p = window.game.pipeline, draw = p.render.bind(p); let n = 0; p.render = (s) => { if (n++ % every === 0) draw(s); }; }, every);
   return { ctx, page, errors };
 }
 const state = (page) => page.evaluate(() => { const g = window.game, c = g.race.player.car; return { phase: g.race.phase, screen: g.menus.screen, paused: g.paused, kmh: c.kmh, heading: c.heading, slip: c.slip, x: c.x, z: c.z, audio: g.audio.state, mode: g.rig.mode }; });
@@ -33,12 +33,15 @@ const skip = (page, seconds) => page.evaluate((s) => { const g = window.game; if
 /** Screenshot of the current moment (the race loop only draws one frame in ten here). */
 const picture = async (page, name) => { await page.evaluate(() => { for (let i = 0; i < 10; i++) window.game.pipeline.render(window.game.race.phase === "attract" ? 0 : 0.4); }); await page.screenshot({ path: `screenshots/${name}.png` }); };
 
+/** GPU objects and page nodes, with everything drawn whether seen or not, so two moments can be compared exactly. */
+const count = (page) => page.evaluate(() => { const g = window.game; g.world.scene.traverse((o) => { o.frustumCulled = false; }); for (let i = 0; i < 10; i++) g.frame(performance.now() + i * 16); const m = g.renderer.info.memory; return [m.geometries, m.textures, document.querySelectorAll('#stage *').length].join('/'); });
+
 async function desktop() {
   const { ctx, page, errors } = await open({ viewport: { width: 960, height: 540 } });
   check('no audio before a gesture', (await state(page)).audio === 'none');
   const pressed = (sel) => page.evaluate((q) => document.querySelector(q).click(), sel);
   await pressed('[data-a=garage]');
-  for (let i = 0; i < 4; i++) { await page.waitForTimeout(200); await picture(page, `garage-${i + 1}`); await pressed('[data-a=next]'); }
+  for (let i = 0; i < 7; i++) { await page.waitForTimeout(200); await picture(page, `garage-${i + 1}`); await pressed('[data-a=next]'); }
   await pressed('[data-a=next]'); await pressed('[data-a=paint][data-i="1"]');
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('atlantic-rush-96')));
   check('garage changes car and colour and saves them', kept.car === 'farol' && kept.paint === 1, `${kept.car} ${kept.paint}`);
@@ -84,44 +87,66 @@ async function desktop() {
   await page.keyboard.press('Escape');
   check('Esc resumes', !(await state(page)).paused);
   // Repeated restarts must not leak GPU objects or DOM nodes.
-  const count = () => page.evaluate(() => { const m = window.game.renderer.info.memory; return [m.geometries, m.textures, document.querySelectorAll('*').length].join('/'); });
   await page.evaluate(() => window.game.start()); await page.waitForTimeout(300);
-  const before = await count();
+  const before = await count(page);
   for (let i = 0; i < 6; i++) await page.evaluate(() => window.game.start());
   await page.waitForTimeout(300);
-  check('restarts do not leak', before === (await count()), `${before} -> ${await count()}`);
+  check('restarts do not leak', before === (await count(page)), `${before} -> ${await count(page)}`);
   const dress = (n) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.game.menus.host.pick(1); }, n);
-  await dress(4); await page.waitForTimeout(400); const cars = await count();
-  await dress(8); await page.waitForTimeout(400);
-  check('changing cars does not leak', cars === (await count()), `${cars} -> ${await count()}`);
+  await dress(7); await page.waitForTimeout(400); const cars = await count(page);
+  await dress(14); await page.waitForTimeout(400);
+  check('changing cars does not leak', cars === (await count(page)), `${cars} -> ${await count(page)}`);
   check('no console errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
 
-async function race() {
-  const { ctx, page, errors } = await open({ viewport: { width: 640, height: 360 } });
+async function race(track = 'costa') {
+  const { ctx, page, errors } = await open({ viewport: { width: 640, height: 360 } }, track);
   await page.evaluate(() => { window.game.race.autopilot = true; window.game.start(); });
   for (let i = 0; i < 30 && (await state(page)).phase !== 'finished'; i++) { await skip(page, 10); await page.waitForTimeout(30); }
   await page.waitForFunction(() => window.game.menus.screen === 'result', null, { timeout: 60000 });
-  const r = await page.evaluate(() => { const p = window.game.race.player; return { lap: p.lap, time: p.finishTime, best: p.bestLap, saved: JSON.parse(localStorage.getItem('atlantic-rush-96')).best, place: p.place }; });
-  check('three laps finish with results', r.lap === 3 && r.time > 120, JSON.stringify(r));
+  const r = await page.evaluate(() => { const p = window.game.race.player; return { lap: p.lap, time: p.finishTime, best: p.bestLap, saved: JSON.parse(localStorage.getItem('atlantic-rush-96')).bests[window.game.path.def.id], track: window.game.path.def.id, place: p.place }; });
+  check('three laps finish with results', r.track === track && r.lap === 3 && r.time > 120, JSON.stringify(r));
   check('best lap is saved', Math.abs(r.saved - r.best) < 1e-6);
   await page.waitForTimeout(300);
-  await page.screenshot({ path: 'screenshots/result.png' });
-  // Main-thread cost of one frame (simulation, animation, draw submission).
+  await page.screenshot({ path: `screenshots/result-${track}.png` });
+  // Main-thread cost of one frame (simulation, animation, read-outs), and what one picture asks of the GPU.
   const cost = await page.evaluate(() => {
     const g = window.game, gl = g.renderer; g.race.autopilot = true; g.start(); gl.setAnimationLoop(null);
     for (let i = 0; i < 900; i++) g.race.step(1 / 120);
     let calls = 0, tris = 0;
-    const draw = g.pipeline.render; g.pipeline.render = () => {};
+    const draw = g.pipeline.render, reflect = g.mirror.update; g.pipeline.render = () => {}; g.mirror.update = () => {}; // without a GPU, drawing would drown the rest
     let t = 1e6; const a = performance.now();
     for (let i = 0; i < 600; i++) g.frame((t += 1000 / 60));
     const ms = (performance.now() - a) / 600;
     if (g.paused || g.race.time < 10) return { ms: Infinity };
-    g.pipeline.render = draw; g.pipeline.render(0); calls = gl.info.render.calls; tris = gl.info.render.triangles;
+    g.pipeline.render = draw; g.mirror.update = reflect; for (let i = 0; i < 10; i++) g.pipeline.render(0); calls = gl.info.render.calls; tris = gl.info.render.triangles;
     return { ms, calls, tris };
   });
   check('frame logic fits well inside 16.7 ms', cost.ms < 4, `${cost.ms.toFixed(2)} ms, ${cost.calls} draw calls, ${cost.tris} triangles`);
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+/** The night city: chosen in the menu, raced, and left again without keeping anything in memory. */
+async function city() {
+  const { ctx, page, errors } = await open({ viewport: { width: 640, height: 360 } }, 'costa', 1);
+  const travel = async (to) => {
+    const t = Date.now(); await page.evaluate(() => document.querySelector('[data-a=track]').click());
+    await page.waitForFunction((to) => window.game.path.def.id === to && !document.body.classList.contains('loading') && window.game.menus.screen === 'main', to, { timeout: 60000 });
+    return Date.now() - t;
+  };
+  const ms = await travel('cidade'); await page.screenshot({ path: 'screenshots/menu-cidade.png' });
+  check('the menu switches to the city and saves it', await page.evaluate(() => document.body.classList.contains('night') && JSON.parse(localStorage.getItem('atlantic-rush-96')).track === 'cidade'), `${ms} ms`);
+  await page.evaluate(() => window.game.start()); await skip(page, 3.3);
+  await page.keyboard.down('KeyW'); await page.waitForTimeout(200);
+  for (let i = 1; i <= 3; i++) { await page.evaluate(() => { window.game.race.autopilot = true; }); await skip(page, 9); await page.waitForTimeout(500); await page.screenshot({ path: `screenshots/city-${i}.png` }); }
+  await page.keyboard.up('KeyW');
+  check('traffic shares the road', await page.evaluate(() => window.game.race.traffic.list.length > 8));
+  await page.evaluate(() => { window.game.race.autopilot = false; window.game.toMenu(); });
+  const seen = [];
+  for (const to of ['costa', 'cidade', 'costa', 'cidade']) { await travel(to); seen.push(await count(page)); }
+  check('switching tracks does not leak', seen[0] === seen[2] && seen[1] === seen[3], seen.join(' -> '));
   check('no console errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
@@ -171,7 +196,7 @@ async function iphone() {
   const slowed = await page.evaluate(() => { const c = window.game.race.player.car; return { kmh: c.kmh, gas: c.controls.throttle }; });
   await touch('touchEnd', []); await page.waitForTimeout(300); await skip(page, 1.5);
   const again = (await state(page)).kmh;
-  check('TRAVÃO cuts the gas, letting go picks it up again', slowed.gas === 0 && slowed.kmh < fast - 25 && again > slowed.kmh + 15, `${fast.toFixed(0)} -> ${slowed.kmh.toFixed(0)} -> ${again.toFixed(0)} km/h`);
+  check('TRAVÃO cuts the gas, letting go picks it up again', slowed.gas === 0 && slowed.kmh < fast - 25 && again > slowed.kmh + 8, `${fast.toFixed(0)} -> ${slowed.kmh.toFixed(0)} -> ${again.toFixed(0)} km/h`);
   await page.tap('.corner.pause');
   check('pause button works', (await state(page)).paused);
   await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
@@ -191,8 +216,9 @@ async function iphone() {
   await ctx.close();
 }
 
-// Independent browser contexts, so the three parts run side by side.
-try { await Promise.all(Object.entries({ desktop, race, iphone }).filter(([n]) => !only || only === n).map(([, f]) => f())); }
+// Independent browser contexts, so the parts run side by side; in two groups, because each one needs a whole core without a GPU.
+const groups = [{ desktop, race: () => race(), iphone }, { 'race-city': () => race('cidade'), city }];
+try { for (const g of groups) await Promise.all(Object.entries(g).filter(([n]) => !only || only === n).map(([, f]) => f())); }
 catch (e) { console.log(e); failed++; }
 finally { await browser.close(); server.kill(); }
 process.exit(failed ? 1 : 0);

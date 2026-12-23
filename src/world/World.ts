@@ -26,7 +26,7 @@ export class World {
     setTheme(path.def.city);
     made.length = 0;
     const sky = (this.sky = createSky(renderer, path.def.city)), scene = this.scene;
-    scene.background = sky.background;
+    scene.add(sky.dome);
     scene.environment = sky.environment;
     scene.environmentIntensity = 1;
     scene.fog = new FogExp2(theme.haze, theme.density);

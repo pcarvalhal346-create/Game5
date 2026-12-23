@@ -41,6 +41,7 @@ export class Game {
   private readonly touch: TouchControls;
   private readonly effects: Effects;
   private stunts!: Stunts;
+  private retired: Array<{ dispose(): void }> = [];
   private traffic!: TrafficView;
   private slow = 0; // seconds of slow motion left
   private readonly pipeline: Pipeline;
@@ -130,7 +131,8 @@ export class Game {
     this.race.player.car.fit(this.spec);
     this.listen();
     this.world = new World(this.path, this.renderer);
-    for (const v of this.views) v.parts.dispose();
+    this.retired = this.views.map((v) => v.parts);
+    for (const o of this.retired) o.dispose();
     this.views = this.race.cars.map((c, i) => (i ? new CarView(c, ...(this.path.def.city ? CITY_RIVALS : RIVALS)[i - 1], this.path) : new CarView(c, this.save.car, PAINTS[this.save.paint], this.save.tune, this.path)));
     this.stunts?.dispose();
     this.stunts = new Stunts(this.path, this.race.bottles);
@@ -326,6 +328,8 @@ export class Game {
     if (this.travelling) return;
     if (!this.paused) this.reflect();
     this.pipeline.render(this.race.phase === 'racing' ? Math.max(0, Math.min(1.1, player.speed / 68) - 0.35) + player.boost * (0.35 + player.stage * 0.2) : 0, player.stage === 2 ? player.boost : 0);
+    // The first shadow pass after a change still binds the last paint it saw, and loads it again.
+    if (this.retired.length) { for (const o of this.retired) o.dispose(); this.retired = []; }
   }
   /** Refreshes what the player's paint reflects. */
   reflect() { this.mirror.update(this.views[0].position, this.unseen ??= [this.effects.group, ...this.views.map((v) => v.root)]); }

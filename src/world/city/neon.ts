@@ -30,7 +30,11 @@ export class LightMap {
 }
 
 /** Tubes, strips and lamps: vertex colour times strength, bright enough to bloom. */
-export const tubes = (strength: number) => new MeshBasicMaterial({ vertexColors: true, color: new Color(strength, strength, strength) });
+export const tubes = (strength: number) => patch(new MeshBasicMaterial({ vertexColors: true, color: new Color(strength, strength, strength) }), 'tubes', (s) => {
+  // Right beside the lens a tube would flood the picture with its bloom, so it dims as it passes.
+  s.vertexShader = replace(s.vertexShader, [['common', '#include <common>\nvarying float vNear;'], ['project_vertex', '#include <project_vertex>\nvNear=length(mvPosition.xyz);']]);
+  s.fragmentShader = replace(s.fragmentShader, [['common', '#include <common>\nvarying float vNear;'], ['color_fragment', '#include <color_fragment>\ndiffuseColor.rgb*=mix(.22,1.,smoothstep(3.,26.,vNear));']]);
+});
 
 /** Lit signs with a nervous flicker. */
 export function signMaterial(map: Texture, strength: number) {
@@ -97,13 +101,13 @@ export function towerMaterial(street: number) {
             float lampx=exp(-pow((H.x-.5)*4.,2.)-pow((H.z-.6)*4.,2.));
             vec3 paint=mix(room,vec3(dot(room,vec3(.33))),.35)*(.35+.65*exp(-H.z*1.1));
             float item=back*step(.45,bh(floor(vec2(H.x*5.,h2*40.))+id))*step(H.y,.25+.4*bh(floor(vec2(H.x*5.,3.))+id)); // furniture against the wall
-            paint*=1.-.72*item; paint+=flat1*up1*lampx*room*5.; paint*=mix(1.,.45,flat1*(1.-up1));
+            paint*=1.-.4*item; paint+=flat1*up1*lampx*room*5.; paint*=mix(1.,.45,flat1*(1.-up1));
             vec3 deep=paint*power*1.25*w.x*w.y*blind;
             e=mix(deep,e,smoothstep(.15,.5,far));
           }
           e+=vec3(.35,.5,.8)*win*(1.-on)*.012; // unlit glass
           float gap=vSeed<.5?11.:23., by=abs(fract(id.y/gap+.5/gap)-.5/gap)*gap, line=smoothstep(.5,.0,by)*smoothstep(.24+fw.y,.24-fw.y,abs(f.y-.08));
-          e+=gNeon*line*mix(2.6,.8,far);
+          e+=gNeon*line*mix(1.7,.8,far);
           float hw=abs(bn.x)>.5?vHalf.y:vHalf.x, ed=hw-abs(q.x), lit=step(.55,fract(vSeed*7.7));
           float ew=fwidth(q.x)+.02; e+=gNeon*lit*smoothstep(.2+ew,.2-ew*.5,ed)*step(0.,ed)*2.2;
           float sy=vWY-uStreet; e+=(diffuseColor.rgb*5.+.004)*mix(gNeon,vec3(.9,.45,.5),.35)*exp(-max(sy,0.)/26.)*exp(min(sy,0.)/60.)*1.5;

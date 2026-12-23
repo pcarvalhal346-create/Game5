@@ -20,9 +20,11 @@ export class TrafficView {
       if (!list.length) return;
       const g = new GeoBuilder(), t = new GeoBuilder(), dark = 0x171a22, white = 0xffffff;
       const h = [1.25, 2.1, 3.3][kind], f = 0.42; // body height and hover gap
-      if (kind === 0) {
-        g.color(white).hexa([[-w * 0.8, f, -l], [w * 0.8, f, -l], [w, f, l], [-w, f, l]], [[-w * 0.86, f + 0.5, -l * 0.94], [w * 0.86, f + 0.5, -l * 0.94], [w, f + 0.62, l], [-w, f + 0.62, l]]);
-        g.color(dark).hexa([[-w * 0.84, f + 0.5, -l * 0.6], [w * 0.84, f + 0.5, -l * 0.6], [w * 0.92, f + 0.6, l * 0.86], [-w * 0.92, f + 0.6, l * 0.86]], [[-w * 0.55, h + 0.2, -l * 0.05], [w * 0.55, h + 0.2, -l * 0.05], [w * 0.62, h + 0.16, l * 0.5], [-w * 0.62, h + 0.16, l * 0.5]]);
+      if (kind === 0) { // taxi: wedge nose, glass bubble, open tail
+        g.color(white).hexa([[-w * 0.7, f, -l], [w * 0.7, f, -l], [w, f, -l * 0.3], [-w, f, -l * 0.3]], [[-w * 0.6, f + 0.3, -l], [w * 0.6, f + 0.3, -l], [w, f + 0.62, -l * 0.3], [-w, f + 0.62, -l * 0.3]]);
+        g.hexa([[-w, f, -l * 0.3], [w, f, -l * 0.3], [w * 0.92, f + 0.12, l], [-w * 0.92, f + 0.12, l]], [[-w, f + 0.62, -l * 0.3], [w, f + 0.62, -l * 0.3], [w * 0.94, f + 0.74, l], [-w * 0.94, f + 0.74, l]]);
+        g.color(0x22303e).hexa([[-w * 0.72, f + 0.42, -l * 0.62], [w * 0.72, f + 0.42, -l * 0.62], [w * 0.8, f + 0.68, l * 0.7], [-w * 0.8, f + 0.68, l * 0.7]], [[-w * 0.5, h + 0.18, -l * 0.08], [w * 0.5, h + 0.18, -l * 0.08], [w * 0.54, h + 0.16, l * 0.34], [-w * 0.54, h + 0.16, l * 0.34]]);
+        g.color(white).box(0, h + 0.2, l * 0.13, w * 1.05, 0.05, l * 0.46); for (const s of [-1, 1]) g.hexa([[s * w * 0.9, f + 0.6, l * 0.5], [s * w * 0.95, f + 0.6, l * 0.5], [s * w * 0.95, f + 0.6, l], [s * w * 0.9, f + 0.6, l]], [[s * w * 0.98, f + 1.05, l * 0.8], [s * w * 1.02, f + 1.05, l * 0.8], [s * w * 1.02, f + 1.05, l * 1.04], [s * w * 0.98, f + 1.05, l * 1.04]]);
       } else {
         const cab = kind === 1 ? 0.62 : 0.74;
         g.color(white).hexa([[-w, f, -l], [w, f, -l], [w, f, l], [-w, f, l]], [[-w, f + 0.7, -l], [w, f + 0.7, -l], [w, f + 0.7, l], [-w, f + 0.7, l]]);
@@ -31,12 +33,21 @@ export class TrafficView {
         if (kind === 2) for (let k = 0; k < 5; k++) g.color(0x3c4250).box(0, h * 0.6, -l * 0.4 + k * l * 0.32, w * 2.06, h * 0.7, 0.16);
       }
       g.color(dark).box(0, f - 0.08, 0, w * 1.7, 0.16, l * 1.7);
+      // Running strips along the flanks, so the shape reads at night.
+      t.color([0x19e3ff, 0xffb02e, 0xff2f7d][kind]); for (const s of [-1, 1]) t.box(s * (w + 0.005), f + 0.36, 0, 0.03, 0.05, l * 1.84);
+      if (kind === 2) { t.box(0, h - 0.12, l + 0.02, w * 1.8, 0.05, 0.04); for (const s of [-1, 1]) t.box(s * w * 0.95, h - 0.1, l * 0.12, 0.03, 0.05, l * 1.6); }
+      if (kind) { // rear doors: seam, handles and warning stripes
+        const z = l + 0.015, y0 = f + 0.62, tall = h - y0 - 0.25;
+        g.color(dark).box(0, y0 + tall / 2, z, 0.04, tall, 0.03); for (const s of [-1, 1]) g.color(0x9aa2b2).box(s * w * 0.16, y0 + tall * 0.45, z, 0.05, tall * 0.4, 0.05);
+        g.color(dark).box(0, f + 0.2, z, w * 1.9, 0.3, 0.04);
+        t.color(0xffa01e); for (let k = -2; k <= 2; k++) { const x = k * w * 0.36; t.quad([x - 0.12, f + 0.1, z + 0.03], [x + 0.02, f + 0.1, z + 0.03], [x + 0.14, f + 0.3, z + 0.03], [x, f + 0.3, z + 0.03]); }
+      }
       // Hover pads, tail bar, headlights.
       t.color(0x19b4ff); for (const s of [-1, 1]) for (const z of [-0.6, 0.6]) t.box(s * w * 0.62, f - 0.18, z * l, w * 0.5, 0.05, l * 0.4);
-      t.color(0xff1a10).box(0, f + 0.42, l + 0.02, w * 1.8, 0.09, 0.05); if (kind) for (const s of [-1, 1]) t.box(s * w * 0.92, h * 0.62, l + 0.02, 0.07, h * 0.45, 0.05);
+      t.color(0xff1a10); if (kind === 0) for (const s of [-1, 1]) t.box(s * w * 0.62, f + 0.42, l + 0.02, w * 0.62, 0.09, 0.05); else t.box(0, f + 0.42, l + 0.02, w * 1.8, 0.09, 0.05); if (kind) for (const s of [-1, 1]) t.box(s * w * 0.92, h * 0.62, l + 0.02, 0.07, h * 0.45, 0.05);
       t.color(0xfff2d8); for (const s of [-1, 1]) t.box(s * w * 0.62, f + 0.32, -l - 0.01, w * 0.42, 0.1, 0.06);
       if (kind === 0) t.color(0xffb02e).box(0, h + 0.24, l * 0.22, 0.62, 0.14, 0.24);
-      const body = new InstancedMesh(g.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 }), list.length), lamp = new InstancedMesh(t.build(), tubes(2.6), list.length);
+      const body = new InstancedMesh(g.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.2 }), list.length), lamp = new InstancedMesh(t.build(), tubes(2.6), list.length);
       list.forEach((_, i) => body.setColorAt(i, TINTS[(i * 2 + kind * 3) % TINTS.length]));
       body.castShadow = true;
       for (const o of [body, lamp]) { o.instanceMatrix.setUsage(DynamicDrawUsage); o.frustumCulled = false; this.group.add(o); }

@@ -75,5 +75,20 @@ describe('traffic', () => {
     for (let i = 0; i < 60; i++) r.step(dt);
     expect(v.wreck).toBe(0); expect(Math.abs(gapTo(v.hit.s, s))).toBeGreaterThan(30);
   });
+  it('rivals lean on the player on DIFÍCIL and leave them alone on FÁCIL', () => {
+    const leaned = (level: 'facil' | 'dificil') => {
+      const r = new RaceManager(path); r.level = level; r.start(); r.phase = 'racing';
+      const c = r.player.car, k = r.cars[1]; let best = 9, lunges = 0;
+      r.traffic.list.forEach((v) => (v.wreck = 99)); r.cars[2].place(1500, 0); r.cars[3].place(1600, 0);
+      c.place(100, -3); k.place(100, 1);
+      for (let i = 0; i < 120 * 9; i++) { // held side by side; only the rival's sideways choice is free
+        r.step(dt); if (r.entrants[1].ai.lunge !== null) lunges++;
+        const v = 40; c.place(100 + ((i * dt * v) % 200), -3); c.vx = Math.sin(c.heading) * v; c.vz = -Math.cos(c.heading) * v;
+        const lat = k.hit.lat; k.place(c.hit.s, clamp(lat, -1, 5)); k.vx = c.vx; k.vz = c.vz; best = Math.min(best, k.hit.lat);
+      }
+      return lunges;
+    };
+    expect(leaned('facil')).toBe(0); expect(leaned('dificil')).toBeGreaterThan(20);
+  });
   it('the coast has none', () => { expect(new RaceManager(new TrackPath()).traffic.list.length).toBe(0); });
 });

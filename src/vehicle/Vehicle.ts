@@ -313,7 +313,7 @@ export class Vehicle {
 
   private collideWalls() {
     const h = this.hit;
-    const rel = this.heading - h.heading;
+    const rel = wrapAngle(this.heading - h.heading); // headings either side of south differ by a full turn
     const extent = Math.abs(Math.cos(rel)) * V.halfWidth + Math.abs(Math.sin(rel)) * V.halfLength;
     const side = h.lat < 0 ? -1 : 1;
     const limit = (side < 0 ? h.wallL : h.wallR) - extent;

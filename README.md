@@ -1,6 +1,6 @@
 # ATLANTIC RUSH '96
 
-Jogo de corridas arcade 3D passado ao fim da tarde numa costa atlântica fictícia: iluminação moderna, condução arcade dos anos 90.
+Jogo de corridas arcade 3D com duas pistas fictícias: a costa atlântica ao pôr do sol e NEO ALFAMA 2096, uma cidade cyberpunk à chuva.
 Three.js + TypeScript + Vite. Toda a geometria, texturas e som são gerados por código: não há modelos, imagens nem músicas externas. Pista, carros, marcas e nomes são originais.
 
 ## Executar
@@ -13,11 +13,11 @@ npm run dev        # http://localhost:5173 (e o endereço na rede local)
 npm run build      # verifica tipos e gera dist/
 npm run preview    # serve dist/
 npm test           # testes de pista, física, IA e corrida
-npm run test:play  # três pilotos simulados jogam corridas pelo teclado, no Chromium
+npm run test:play  # quatro pilotos simulados jogam corridas pelo teclado, nas duas pistas
 npm run test:e2e   # teste no Chromium sobre dist/ (precisa do Playwright e de `npm run build`)
 ```
 
-`npm run test:e2e -- desktop`, `-- race` ou `-- iphone` corre só uma parte. As capturas ficam em `screenshots/`.
+`npm run test:e2e -- desktop`, `-- race`, `-- race-city`, `-- city` ou `-- iphone` corre só uma parte. As capturas ficam em `screenshots/`.
 
 ## Controlos
 
@@ -34,9 +34,13 @@ npm run test:e2e   # teste no Chromium sobre dist/ (precisa do Playwright e de `
 
 **Drift:** entra rápido, vira e dá um toque no travão de mão. Mantém o acelerador e usa a direção para fechar ou abrir o ângulo; o jogo ajuda a contravirar.
 
-**Nitro:** enche com drifts, ultrapassagens e no cone de ar de outro carro. Os rivais também o usam.
+**Nitro:** enche com drifts, ultrapassagens, razias, acrobacias, garrafas e no cone de ar de outro carro. Um segundo toque na zona amarela dá nitro perfeito; dois toques com o depósito cheio, uma onda de choque. Os rivais também o usam.
 
-**Garagem:** VAGA (equilibrado), FAROL (aderência), MARESIA (velocidade) e SARDINHA (arranque e nitro), em seis cores. Os rivais têm carrocerias diferentes, mas todos o mesmo desempenho base.
+**Derrubes:** bate num rival com o nitro ligado ou em pleno 360° e ele sai da pista. Em NORMAL e DIFÍCIL eles também se atiram a ti.
+
+**Trânsito (cidade):** passar rente a um veículo dá nitro; bater-lhe com nitro atira-o pelo ar; bater-lhe sem nitro custa um terço da velocidade.
+
+**Garagem:** VAGA, FAROL, MARESIA e SARDINHA, mais os futuristas CORVO (velocidade), RAIO (nitro) e FADO (aderência), com cores e peças de tuning. Todos podem ganhar em NORMAL.
 
 ## iPhone
 
@@ -51,12 +55,12 @@ Para a App Store é preciso um Mac com Xcode e conta de programador Apple. O cam
 ```
 src/config/tuning.ts   todos os valores de condução, câmara, IA e corrida
 src/core/              matemática, entrada, construtor de geometria
-src/track/             traçado (Catmull-Rom), comprimento de arco, referenciais, superfícies
+src/track/             dados das duas pistas (layout.ts), traçado (Catmull-Rom), comprimento de arco, referenciais, superfícies
 src/vehicle/           física, modelo do carro, animação e suspensão visual
 src/ai/                linha de corrida e pilotos
-src/race/              fases, voltas, pontos de passagem, classificação
+src/race/              fases, voltas, pontos de passagem, classificação, trânsito, ataques dos rivais
 src/render/            céu, materiais, pós-processamento, níveis de qualidade
-src/world/             pista, túneis, ponte, terreno, cenário, texturas
+src/world/             costa (pista, ponte, terreno, cenário), city/ (estrada molhada, torres, néon, chuva), trânsito
 src/camera/ audio/ ui/ effects/
 src/game/Game.ts       liga os sistemas e contém o ciclo principal
 ```
@@ -72,8 +76,7 @@ src/game/Game.ts       liga os sistemas e contém o ciclo principal
 ## Limitações conhecidas
 
 - A fluidez não foi medida numa placa gráfica nem num iPhone reais: o ambiente de teste só tem WebGL por software. Foi medido o custo de CPU por fotograma e o número de chamadas de desenho (`npm run test:e2e -- race`).
-- Os três adversários usam o mesmo modelo de carro.
 - As colisões entre carros são simples (círculos com impulso) e não há danos.
 - As sombras do sol só existem perto do carro (cerca de 100 m) e os reflexos mostram o céu, não os outros carros.
 - Sem música, só efeitos sonoros.
-- Uma única pista, sem multijogador.
+- Sem multijogador nem campeonato.

@@ -1,5 +1,5 @@
 // Plays full races through the real keyboard path, like a person: on/off keys, late reactions.
-// node scripts/play.mjs [careful|drift|clumsy] [screenshot folder]
+// node scripts/play.mjs [careful|drift|clumsy|city] [screenshot folder]
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
@@ -13,26 +13,31 @@ async function play(style) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  const car = { careful: 'maresia', drift: 'sardinha', clumsy: 'farol' }[style];
-  await page.addInitScript((car) => localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media', car })), car);
+  const car = { careful: 'maresia', drift: 'sardinha', clumsy: 'farol', city: 'corvo' }[style], track = style === 'city' ? 'cidade' : 'costa';
+  await page.addInitScript((save) => localStorage.setItem('atlantic-rush-96', JSON.stringify(save)), { quality: 'media', car, track });
   await page.goto(server.resolvedUrls.local[0] + '?test');
-  await page.waitForFunction(() => window.game?.menus.screen === 'main', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.game?.menus?.screen === 'main', null, { timeout: 90000 });
   await page.keyboard.press('Enter');
   await page.evaluate((style) => {
     const g = window.game, r = g.race, p = g.path, car = r.player.car;
     g.renderer.setAnimationLoop(null);
     const held = {};
     const key = (code, on) => { if (!!held[code] === on) return; held[code] = on; window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code })); };
-    const log = (window.log = { hits: 0, hard: 0, offroad: 0, stuck: 0, resets: 0, wrong: 0, top: 0, drift: 0, nitro: 0, bursts: 0, passes: 0, maxSlip: 0, spins: 0, laps: [], places: [], bad: [], camera: 0 });
-    const skill = { careful: { grip: 13, react: 14, look: 0.5 }, drift: { grip: 15, react: 14, look: 0.5 }, clumsy: { grip: 22, react: 30, look: 0.35 } }[style];
+    const log = (window.log = { hits: 0, hard: 0, offroad: 0, stuck: 0, resets: 0, wrong: 0, top: 0, drift: 0, nitro: 0, bursts: 0, passes: 0, swept: 0, maxSlip: 0, spins: 0, laps: [], places: [], bad: [], camera: 0 });
+    const skill = { careful: { grip: 13, react: 14, look: 0.5 }, drift: { grip: 15, react: 14, look: 0.5 }, clumsy: { grip: 22, react: 30, look: 0.35 }, city: { grip: 13, react: 14, look: 0.5 } }[style];
     const over = r.events.onOvertake; r.events.onOvertake = (e) => { if (e.human) log.passes++; over(e); };
+    const sweep = r.events.onSweep; r.events.onSweep = (e, v, n) => { if (e.human) log.swept++; sweep(e, v, n); };
+    let aim = 0; // sideways place chosen to pass the traffic
     const queue = []; let tick = 0, slow = 0, lastLap = 0, spin = false;
     const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     window.drive = (seconds) => {
       for (let i = 0; i < seconds * 120 && r.phase !== 'finished'; i++, tick++) {
         if (tick % 6 === 0) { // look at the road 20 times per second, act `react` ticks later
           const v = car.speed, h = car.hit, ahead = 7 + v * skill.look, q = p.indexAt(h.s + ahead);
-          const err = wrap(Math.atan2(p.x[q] - car.x, -(p.z[q] - car.z)) - car.heading) - car.yawRate * 0.2;
+          let want = 0;
+          for (const o of r.traffic.list) { const gap = ((o.hit.s - h.s + p.length * 1.5) % p.length) - p.length / 2; if (o.wreck <= 0 && gap > -4 && gap < 75 && Math.abs(o.hit.lat - want) < 3) want = Math.max(-6, Math.min(6, o.hit.lat + (o.hit.lat > 0 ? -3.4 : 3.4))); }
+          aim += Math.max(-0.35, Math.min(0.35, want - aim));
+          const err = wrap(Math.atan2(p.x[q] + p.rx[q] * aim - car.x, -(p.z[q] + p.rz[q] * aim - car.z)) - car.heading) - car.yawRate * 0.2;
           let limit = 90;
           for (let d = 5; d < 12 + v * v / 26; d += 8) { const k = Math.abs(p.curvatureAt(h.s + d)); if (k > 0.002) limit = Math.min(limit, Math.sqrt(skill.grip / k + 2 * 12 * Math.max(0, d - 15))); }
           const bend = Math.abs(p.curvatureAt(h.s + 18));
@@ -73,7 +78,7 @@ async function play(style) {
     state = await page.evaluate(() => window.drive(4));
     if (++n === 3 || n % 14 === 0 || (style === 'drift' && Math.abs(state.slip) > 0.3 && n < 12)) { await page.evaluate(() => window.shot()); await page.screenshot({ path: `${out}/play-${style}-${String(n).padStart(2, '0')}.png` }); }
   } while (!state.done && n < (style === 'clumsy' ? 50 : 90));
-  const res = await page.evaluate(() => ({ time: window.game.race.player.finishTime, place: window.game.race.player.place, rivals: window.game.race.entrants.slice(1).map((e) => +(e.finishTime || 0).toFixed(1)), ...window.log }));
+  const res = await page.evaluate(() => ({ time: window.game.race.player.finishTime, place: window.game.race.player.place, nears: window.game.race.nears, takedowns: window.game.race.takedowns, rivals: window.game.race.entrants.slice(1).map((e) => +(e.finishTime || 0).toFixed(1)), ...window.log }));
   for (const k in res) if (typeof res[k] === 'number') res[k] = +res[k].toFixed(2);
   const ok = (state.done || style === 'clumsy') && !errors.length && !res.bad.length;
   res.bad = res.bad.slice(0, 6);
@@ -81,5 +86,5 @@ async function play(style) {
   await page.close();
   return ok;
 }
-try { const r = await Promise.all(['careful', 'drift', 'clumsy'].filter((s) => !only || s === only).map(play)); process.exitCode = r.every(Boolean) ? 0 : 1; }
+try { const r = await Promise.all(['careful', 'drift', 'clumsy', 'city'].filter((s) => !only || s === only).map(play)); process.exitCode = r.every(Boolean) ? 0 : 1; }
 finally { await browser.close(); await server.close(); }

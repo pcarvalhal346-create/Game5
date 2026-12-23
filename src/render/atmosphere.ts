@@ -1,4 +1,4 @@
-import { Color, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, PMREMGenerator, RepeatWrapping, ShaderChunk, ShaderMaterial, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
+import { BackSide, BoxGeometry, Color, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, PMREMGenerator, RepeatWrapping, ShaderChunk, ShaderMaterial, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
 
 interface Theme { sun: Vector3; color: Color; power: number; haze: Color; density: number; shafts: number; bloom: number }
 const THEMES: Record<'dusk' | 'night', Theme> = {
@@ -43,7 +43,7 @@ void main(){
 }`;
 
 const CITY_SKY = /* glsl */ `
-varying vec2 vUv; uniform vec3 sun; uniform float disc; ${SMOG}
+varying vec2 vUv; ${SMOG}
 float h(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*37.); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p+3.1; a*=.5; } return s; }
@@ -67,7 +67,7 @@ void main(){
     }
   }
   if(d.y<0.) c=mix(c,hz*.6,smoothstep(0.,-.12,d.y));
-  gl_FragColor=vec4(c+vec3(.25,.3,.5)*pow(max(dot(d,sun),0.),4.)*disc*.0,1.);
+  gl_FragColor=vec4(c,1.);
 }`;
 
 /** Renders the sky once on the GPU: a sharp background and a blurred reflection probe. */
@@ -85,7 +85,15 @@ export function createSky(renderer: WebGLRenderer, city = false) {
   const background = bake(3072, 60), probe = bake(512, 5);
   const pmrem = new PMREMGenerator(renderer), environment = pmrem.fromEquirectangular(probe.texture);
   pmrem.dispose(); probe.dispose(); quad.geometry.dispose(); mat.dispose();
-  return { background: background.texture, environment: environment.texture, dispose: () => { background.dispose(); environment.dispose(); } };
+  // Drawn as a box around the camera, after everything solid. `scene.background` would keep a second, cubic copy (over 100 MB).
+  const shade = new ShaderMaterial({
+    uniforms: { tSky: { value: background.texture } }, depthWrite: false, side: BackSide, toneMapped: false, fog: false,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); gl_Position=p.xyww; }',
+    fragmentShader: 'varying vec3 vDir; uniform sampler2D tSky; void main(){ vec3 d=normalize(vDir); gl_FragColor=vec4(textureLod(tSky,vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5),0.).rgb,1.); }',
+  });
+  const dome = new Mesh(new BoxGeometry(10, 10, 10), shade);
+  dome.frustumCulled = false; dome.renderOrder = 1000;
+  return { dome, environment: environment.texture, dispose: () => { background.dispose(); environment.dispose(); environment.texture.dispose(); } };
 }
 
 /** Aerial perspective: distance haze that glows toward the sun. Patches every fogged material. */

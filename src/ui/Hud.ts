@@ -50,7 +50,7 @@ export class Hud {
 
   /** Draws the outline of another circuit on the map. */
   setTrack(path: TrackPath) {
-    const night = path.def.city;
+    const night = (this.night = path.def.city); this.lastDial = '';
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < path.n; i++) { x0 = Math.min(x0, path.x[i]); x1 = Math.max(x1, path.x[i]); z0 = Math.min(z0, path.z[i]); z1 = Math.max(z1, path.z[i]); }
     const W = 150, H = 110, k = Math.min((W - 16) / (x1 - x0), (H - 16) / (z1 - z0));
@@ -110,6 +110,7 @@ export class Hud {
   }
 
   /** Rev counter: one glowing arc with a red zone. */
+  private night = false;
   private drawDial(rev: number) {
     const key = rev.toFixed(2);
     if (key === this.lastDial) return;
@@ -121,7 +122,8 @@ export class Hud {
     c.fillStyle = g; c.fillRect(0, 0, 190, 190);
     const arc = (from: number, to: number, w: number, color: string) => { c.beginPath(); c.lineWidth = w; c.strokeStyle = color; c.arc(95, 95, 80, at(from), at(to)); c.stroke(); };
     arc(0, 1, 9, 'rgba(255,255,255,0.16)'); arc(0.87, 1, 9, 'rgba(255,60,50,0.5)');
-    arc(0, rev, 9, rev > 0.87 ? '#ff4a3a' : '#22e0d0');
+    arc(0, rev, 9, rev > 0.87 ? (this.night ? '#ff2f7d' : '#ff4a3a') : this.night ? '#19e3ff' : '#22e0d0');
+    if (this.night) { c.lineWidth = 1; c.strokeStyle = 'rgba(25,227,255,0.55)'; for (const [a, b] of [[0, 0.32], [0.38, 0.62], [0.68, 1]]) { c.beginPath(); c.arc(95, 95, 90, at(a), at(b)); c.stroke(); } }
     c.fillStyle = 'rgba(255,255,255,0.75)';
     for (let i = 0; i <= 8; i++) { const a = at(i / 8); c.save(); c.translate(95 + Math.cos(a) * 69, 95 + Math.sin(a) * 69); c.rotate(a); c.fillRect(-4, -1, 7, 2); c.restore(); }
   }

@@ -78,7 +78,7 @@ export class CarView {
     parts.brake.color.copy(car.gear === -1 ? REVERSE : lit ? LIT : TAIL);
     const f = parts.flame;
     f.visible = car.boost > 0.03;
-    (f.material as MeshBasicMaterial).color.copy(FIRE[car.stage]);
+    (f.material as MeshBasicMaterial).color.copy(FIRE[car.stage]).multiplyScalar(this.path.def.city ? 0.42 : 1); // the night bloom is stronger
     if (f.visible) { const flick = 0.85 + 0.15 * Math.sin(time * 97) * Math.sin(time * 61 + 1); f.scale.set(1, 1, (0.35 + car.boost * (1.05 + car.stage * 0.35)) * flick); }
     this.stunt();
     this.shade = damp(this.shade, this.path.tunnel[car.hit.index] ? 0.3 : 1, 7, dt);
