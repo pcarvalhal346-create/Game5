@@ -1,8 +1,9 @@
-import { Color, Matrix4, Quaternion, Vector3 } from 'three';
+import { Color, Group, Matrix4, Quaternion, Vector3 } from 'three';
 import { TUNING } from '../config/tuning';
 import { clamp, damp, lerp, wrapAngle } from '../core/math';
 import type { TrackPath } from '../track/TrackPath';
-import { createCar, WHEELS, type CarParts, type Livery } from './CarModel';
+import { createCar, type CarParts, type Livery } from './CarModel';
+import type { CarId } from './cars';
 import type { Vehicle } from './Vehicle';
 
 const S = TUNING.suspension;
@@ -11,7 +12,8 @@ const up = new Vector3(), fwd = new Vector3(), right = new Vector3(), back = new
 
 /** Turns the physics state into an animated car: springs, steering, wheel spin, lamps. */
 export class CarView {
-  readonly parts: CarParts;
+  readonly root = new Group();
+  parts!: CarParts;
   readonly position = new Vector3();
   heading = 0;
   private roll = 0; private rollV = 0;
@@ -20,7 +22,14 @@ export class CarView {
   private spin = 0; private shade = 1;
   private first = true;
 
-  constructor(readonly car: Vehicle, livery: Livery, private path: TrackPath) { this.parts = createCar(livery); }
+  constructor(readonly car: Vehicle, id: CarId, livery: Livery, private path: TrackPath) { this.dress(id, livery); }
+
+  /** Swaps the body and paint; the physics car stays the same. */
+  dress(id: CarId, livery: Livery) {
+    this.parts?.dispose();
+    this.root.clear();
+    this.parts = createCar(this.root, id, livery);
+  }
 
   snap() { this.first = true; }
 
@@ -28,14 +37,14 @@ export class CarView {
     const { car, parts } = this;
     this.position.set(lerp(car.px, car.x, alpha), lerp(car.py, car.y, alpha), lerp(car.pz, car.z, alpha));
     this.heading = car.pHeading + wrapAngle(car.heading - car.pHeading) * alpha;
-    parts.root.position.copy(this.position);
+    this.root.position.copy(this.position);
     // Ground-aligned basis; right-handed with -Z forward.
     up.set(car.hit.nx, car.hit.ny, car.hit.nz);
     fwd.set(Math.sin(this.heading), 0, -Math.cos(this.heading));
     right.crossVectors(fwd, up).normalize();
     fwd.crossVectors(up, right);
     q.setFromRotationMatrix(basis.makeBasis(right, up, back.copy(fwd).negate()));
-    if (this.first) parts.root.quaternion.copy(q); else parts.root.quaternion.slerp(q, 1 - Math.exp(-22 * dt));
+    if (this.first) this.root.quaternion.copy(q); else this.root.quaternion.slerp(q, 1 - Math.exp(-22 * dt));
     this.first = false;
 
     // Sprung body: spring-dampers driven by the accelerations (stable sub-step).
@@ -56,13 +65,16 @@ export class CarView {
     const steer = clamp(car.steer * lerp(0.48, 0.16, clamp(car.speed / 60, 0, 1)) + drift, -0.5, 0.5);
     for (let i = 0; i < 4; i++) {
       const w = parts.wheels[i];
-      w.position.y = WHEELS[i][1] + rough * 0.035 * Math.abs(Math.sin(time * 47 + i * 1.9)) - (car.airborne ? 0.05 : 0);
+      w.position.y = TUNING.vehicle.wheelRadius + rough * 0.035 * Math.abs(Math.sin(time * 47 + i * 1.9)) - (car.airborne ? 0.05 : 0);
       if (i < 2) w.rotation.y = -steer;
       const locked = i > 1 && car.controls.handbrake && car.speed > 2;
       if (!locked) w.children[0].rotation.x = this.spin;
     }
     const lit = car.controls.brake > 0.05 && car.forward > 0.5;
     parts.brake.color.copy(car.gear === -1 ? REVERSE : lit ? LIT : TAIL);
+    const f = parts.flame;
+    f.visible = car.boost > 0.03;
+    if (f.visible) { const flick = 0.85 + 0.15 * Math.sin(time * 97) * Math.sin(time * 61 + 1); f.scale.set(1, 1, (0.35 + car.boost * 1.05) * flick); }
     this.shade = damp(this.shade, this.path.tunnel[car.hit.index] ? 0.3 : 1, 7, dt);
     for (const m of parts.shaded) m.envMapIntensity = this.shade * (m === parts.shaded[2] ? 1.3 : 1);
   }

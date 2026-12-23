@@ -4,12 +4,14 @@ import { newHit, type TrackPath } from '../track/TrackPath';
 
 const V = TUNING.vehicle;
 const C = TUNING.collision;
+const N = TUNING.nitro;
 
 export interface Controls {
   throttle: number; // 0..1
   brake: number; // 0..1 (reverse when stopped)
   steer: number; // -1 left .. 1 right
   handbrake: boolean;
+  nitro: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface Controls {
  * Heading h: forward = (sin h, -cos h) on (x, z), right = (cos h, sin h).
  */
 export class Vehicle {
-  readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
   x = 0; y = 0; z = 0;
   heading = 0;
   vx = 0; vz = 0; vy = 0;
@@ -43,10 +45,19 @@ export class Vehicle {
   accelLong = 0; accelLat = 0; // filtered, for weight transfer
   powerScale = 1;
   topScale = 1;
+  gripScale = 1;
+  nitroGain = 1;
+  nitro = 0; // tank, 0..1
+  boosting = false;
+  spent = false; // ran dry: needs a new press before it lights again
+  boost = 0; // smoothed, for the push and the visuals
+  wake = 0; // 0..1, how deep in another car's slipstream (set by the race)
+  ease = 0; // 0..1, automatic lift and light braking before tight bends (phones)
   assist = 0; // 1 for people: hands off the wheel, the car settles along the road
   // One-shot events, cleared by the consumer.
   impact = 0; impactX = 0; impactZ = 0;
   shifted = false;
+  ignited = false;
   readonly hit = newHit();
   // Previous state for render interpolation.
   px = 0; py = 0; pz = 0; pHeading = 0;
@@ -56,6 +67,8 @@ export class Vehicle {
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get kmh() { return this.speed * 3.6; }
+  fit(c: { power: number; top: number; grip: number; nitro: number }) { this.powerScale = c.power; this.topScale = c.top; this.gripScale = c.grip; this.nitroGain = c.nitro; }
+  charge(amount: number) { this.nitro = Math.min(1, this.nitro + amount * this.nitroGain); }
   get drifting() { return this.driftDir !== 0; }
 
   place(s: number, lat: number) {
@@ -63,7 +76,7 @@ export class Vehicle {
     this.heading = this.path.headingAt(s);
     this.vx = this.vz = this.vy = this.yawRate = this.steer = this.forward = this.slip = 0;
     this.accelLat = this.accelLong = 0;
-    this.grip = 1; this.driftDir = 0; this.driftTime = 0; this.gear = 1; this.rpm = 1000; this.shiftTimer = 0; this.impact = 0; this.shifted = false; this.airborne = false;
+    this.grip = 1; this.driftDir = 0; this.driftTime = 0; this.gear = 1; this.rpm = 1000; this.shiftTimer = 0; this.impact = 0; this.shifted = this.ignited = false; this.boosting = this.spent = false; this.boost = this.wake = this.ease = 0; this.airborne = false;
     this.path.query(this.x, this.z, -1, this.hit);
     this.y = this.hit.y;
     this.savePrevious();
@@ -85,15 +98,25 @@ export class Vehicle {
     const av = Math.abs(vf);
 
     // ── Longitudinal ──
+    if (!c.nitro) this.spent = false; else if (this.boosting && this.nitro <= 0) this.spent = true;
+    const lit = c.nitro && !this.spent && c.brake < 0.1 && vf > 2 && this.nitro > (this.boosting ? 0 : N.min);
+    if (lit && !this.boosting) this.ignited = true;
+    this.boosting = lit;
+    this.boost = damp(this.boost, lit ? 1 : 0, lit ? 9 : 5, dt);
+    if (lit) this.nitro = Math.max(0, this.nitro - N.burn * dt);
+    else if (vf > 10) this.charge(dt * (N.trickle + N.draft * this.wake + (this.driftDir ? N.drift * clamp(Math.abs(this.slip) / 0.35, 0, 1.2) : 0)));
+
     const reversing = c.brake > 0.1 && vf < 0.8 && c.throttle < 0.1;
     let engine = 0;
     this.updateGearbox(dt, vf, reversing);
-    if (c.throttle > 0 && this.shiftTimer <= 0) engine = c.throttle * Math.min(V.maxAccel, (V.power * this.powerScale) / Math.max(av, 1)) * (vf < -0.5 ? 1.6 : 1);
+    const gas = c.throttle * (1 - Math.min(1, this.ease * 2)), stop = Math.max(c.brake, reversing ? 0 : this.ease * V.easeBrake);
+    if (gas > 0 && this.shiftTimer <= 0) engine = gas * Math.min(V.maxAccel, (V.power * lerp(1, this.topScale ** 2, clamp(av / 60, 0, 1))) / Math.max(av, 1)) * this.powerScale * (vf < -0.5 ? 1.6 : 1);
     let a = engine * lerp(surf.grip, 1, 0.35);
+    if (!reversing && vf > 0) a += N.push * this.boost * clamp((N.top * this.topScale - vf) / 14, 0, 1) * surf.grip;
     if (reversing) a = vf > -V.reverseMax ? -V.reverseAccel * c.brake : 0;
-    let resist = V.rolling + (V.airDrag / (this.topScale * this.topScale)) * vf * vf + surf.drag * clamp(av / 14, 0, 1) * (0.4 + av / 45);
+    let resist = V.rolling + (V.airDrag / (this.topScale * this.topScale)) * vf * vf * lerp(1, N.draftDrag, this.wake) + surf.drag * clamp(av / 14, 0, 1) * (0.4 + av / 45);
     if (c.throttle < 0.05 && !reversing) resist += V.engineBrake * clamp(av / 8, 0, 1);
-    if (c.brake > 0 && !reversing) resist += V.brake * c.brake * surf.grip;
+    if (stop > 0 && !reversing) resist += V.brake * stop * surf.grip;
     if (c.handbrake) resist += V.handbrake * (this.driftDir ? 0.45 : 1);
     if (this.airborne) { a = 0; resist = 0; }
     const before = vf;
@@ -122,10 +145,10 @@ export class Vehicle {
     this.lastTravel = travelH;
     let latAccel = 0;
     if (!this.airborne) {
-      const maxLat = V.latGrip * surf.grip * lerp(0.62, 1, this.grip);
+      const maxLat = V.latGrip * this.gripScale * surf.grip * lerp(0.62, 1, this.grip);
       if (this.driftDir) {
         // Turn the velocity vector toward the nose; scrub a little speed.
-        const push = clamp(Math.abs(slip) / 0.34, 0, 1.2) * V.driftLat * surf.grip * Math.sign(slip);
+        const push = clamp(Math.abs(slip) / 0.34, 0, 1.2) * V.driftLat * this.gripScale * surf.grip * Math.sign(slip);
         vl += push * Math.cos(slip) * dt;
         vf += push * Math.sin(slip) * dt;
         vf = approach(vf, 0, V.driftScrub * Math.abs(slip) * dt);

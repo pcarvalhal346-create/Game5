@@ -31,6 +31,8 @@ export const TUNING = {
     assistBend: 0.65, // share of the road's own curvature steered automatically
     assistEdge: 1.1, // rad/s, strongest nudge away from a barrier
     assistEdgeZone: 3.2, // metres from the barrier where the nudge starts
+    easeBrake: 0.6, // strongest automatic braking with the automatic throttle
+    easeMargin: 0.94, // share of the ideal corner speed allowed before it helps
     yawResponse: 9,
     brakeTurnIn: 0.14, // weight on the nose sharpens the turn-in
     throttlePush: 0.05,
@@ -48,6 +50,19 @@ export const TUNING = {
     // Vertical
     gravity: 22,
     snap: 0.12,
+  },
+
+  nitro: {
+    start: 0.3, // tank on the grid
+    min: 0.12, // smallest charge that lights
+    burn: 0.3, // tank per second
+    push: 8.5, // extra acceleration, fading out at `top`
+    top: 84, // m/s
+    trickle: 0.012, // per second, always
+    drift: 0.2, // per second of a deep slide
+    draft: 0.1, // per second in another car's wake
+    overtake: 0.16, // per car passed
+    draftRange: 26, draftWidth: 1.9, draftDrag: 0.7, // air drag left in the wake
   },
 
   surface: {
@@ -93,10 +108,11 @@ export const TUNING = {
     lookAhead: 7,
     follow: 7,
     driftFollow: 0.55, // share of the slip angle the camera follows
-    fov: 62,
-    fovSpeed: 20,
+    fov: 50,
+    fovSpeed: 17,
+    fovBoost: 9,
     anticipation: 0.16,
-    hood: { y: 1.2, z: -0.35, fov: 72 },
+    hood: { fov: 56 },
   },
 } as const;
 

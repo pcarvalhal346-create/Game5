@@ -13,7 +13,8 @@ async function play(style) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.addInitScript(() => localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media' })));
+  const car = { careful: 'maresia', drift: 'sardinha', clumsy: 'farol' }[style];
+  await page.addInitScript((car) => localStorage.setItem('atlantic-rush-96', JSON.stringify({ quality: 'media', car })), car);
   await page.goto(server.resolvedUrls.local[0] + '?test');
   await page.waitForFunction(() => window.game?.menus.screen === 'main', null, { timeout: 90000 });
   await page.keyboard.press('Enter');
@@ -22,8 +23,9 @@ async function play(style) {
     g.renderer.setAnimationLoop(null);
     const held = {};
     const key = (code, on) => { if (!!held[code] === on) return; held[code] = on; window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code })); };
-    const log = (window.log = { hits: 0, hard: 0, offroad: 0, stuck: 0, resets: 0, wrong: 0, top: 0, drift: 0, maxSlip: 0, spins: 0, laps: [], places: [], bad: [], camera: 0 });
+    const log = (window.log = { hits: 0, hard: 0, offroad: 0, stuck: 0, resets: 0, wrong: 0, top: 0, drift: 0, nitro: 0, bursts: 0, passes: 0, maxSlip: 0, spins: 0, laps: [], places: [], bad: [], camera: 0 });
     const skill = { careful: { grip: 13, react: 14, look: 0.5 }, drift: { grip: 15, react: 14, look: 0.5 }, clumsy: { grip: 22, react: 30, look: 0.35 } }[style];
+    const over = r.events.onOvertake; r.events.onOvertake = (e) => { if (e.human) log.passes++; over(e); };
     const queue = []; let tick = 0, slow = 0, lastLap = 0, spin = false;
     const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     window.drive = (seconds) => {
@@ -34,11 +36,11 @@ async function play(style) {
           let limit = 90;
           for (let d = 5; d < 12 + v * v / 26; d += 8) { const k = Math.abs(p.curvatureAt(h.s + d)); if (k > 0.002) limit = Math.min(limit, Math.sqrt(skill.grip / k + 2 * 12 * Math.max(0, d - 15))); }
           const bend = Math.abs(p.curvatureAt(h.s + 18));
-          queue.push({ at: tick + skill.react, left: err < -0.035, right: err > 0.035, gas: v < limit, brake: v > limit + 3 && style !== 'clumsy', hand: style === 'drift' && bend > 0.008 && v > 26 && Math.abs(err) > 0.05 && Math.abs(car.slip) < 0.22 });
+          queue.push({ at: tick + skill.react, left: err < -0.035, right: err > 0.035, gas: v < limit, brake: v > limit + 3 && style !== 'clumsy', nitro: style === 'clumsy' ? car.nitro > 0.2 : Math.abs(err) < 0.1 && limit > v + 8 && (car.boosting || car.nitro > 0.5), hand: style === 'drift' && bend > 0.008 && v > 26 && Math.abs(err) > 0.05 && Math.abs(car.slip) < 0.22 });
         }
-        while (queue.length && queue[0].at <= tick) { const c = queue.shift(); key('ArrowLeft', c.left); key('ArrowRight', c.right); key('ArrowUp', c.gas); key('ArrowDown', c.brake); key('Space', c.hand); }
+        while (queue.length && queue[0].at <= tick) { const c = queue.shift(); key('ArrowLeft', c.left); key('ArrowRight', c.right); key('ArrowUp', c.gas); key('ArrowDown', c.brake); key('Space', c.hand); key('ShiftLeft', c.nitro); }
         g.input.poll(car.controls);
-        const was = car.speed;
+        const was = car.speed, burnt = car.boosting;
         r.step(1 / 120);
         const hit = car.impact;
         g.time += 1 / 120;
@@ -51,6 +53,7 @@ async function play(style) {
         if (car.hit.lat < -car.hit.wallL || car.hit.lat > car.hit.wallR) log.bad.push('outside at ' + car.hit.s.toFixed(0));
         if (Math.abs(car.speed - was) > 14 && hit === 0) log.bad.push('speed jump at ' + car.hit.s.toFixed(0));
         const s = car.hit.surface; if (s === 'grass' || s === 'gravel') log.offroad += 1 / 120;
+        if (car.boosting) { log.nitro += 1 / 120; if (!burnt) log.bursts++; }
         if (car.drifting) log.drift += 1 / 120;
         if (car.speed > 8) log.maxSlip = Math.max(log.maxSlip, Math.abs(car.slip));
         const sp = Math.abs(wrap(car.heading - p.headingAt(car.hit.s))) > 1.7; if (sp && !spin) log.spins++; spin = sp;

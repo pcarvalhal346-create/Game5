@@ -32,7 +32,7 @@ export class Hud {
       <div class="times"><p><label>TEMPO</label><b data-k="time"></b></p><p><label>VOLTA</label><b data-k="cur"></b></p><p class="best"><label>MELHOR</label><b data-k="best"></b></p></div>
       <ol class="board" data-k="board"></ol>
       <canvas class="map" width="150" height="110"></canvas>
-      <div class="speed"><canvas class="dial" width="190" height="190"></canvas><b data-k="kmh">0</b><small>km/h</small><i data-k="gear">1</i></div>
+      <div class="speed"><canvas class="dial" width="190" height="190"></canvas><b data-k="kmh">0</b><small>km/h</small><i data-k="gear">1</i><div class="tank" data-k="tank"><u></u></div></div>
       <div class="msg" data-k="msg"></div><div class="warn" data-k="warn">SENTIDO CONTRÁRIO</div>`;
     stage.el.append(r);
     r.querySelectorAll<HTMLElement>('[data-k]').forEach((e) => (this.el[e.dataset.k!] = e));
@@ -68,6 +68,8 @@ export class Hud {
     this.messageUntil = now + seconds;
   }
 
+  /** Small bonus line; never covers a more important message. */
+  bonus(text: string, now: number) { if (!this.messageUntil) this.message(text, 1, now, 'bonus'); }
   update(race: RaceManager, now: number) {
     const p = race.player, car = p.car;
     this.set('pos', String(p.place));
@@ -77,6 +79,8 @@ export class Hud {
     this.set('best', formatTime(p.bestLap));
     this.set('kmh', String(Math.round(Math.abs(car.kmh))));
     this.set('gear', car.gear < 0 ? 'R' : String(car.gear));
+    const tank = car.nitro.toFixed(2) + car.boosting;
+    if (this.cache.tank !== tank) { this.cache.tank = tank; const e = this.el.tank; e.style.setProperty('--n', car.nitro.toFixed(2)); e.classList.toggle('ready', car.nitro > TUNING.nitro.min); e.classList.toggle('lit', car.boosting); }
     let board = '';
     for (const e of race.ranking) board += `${e.place}${e.name}|`;
     if (this.cache.board !== board) {

@@ -58,7 +58,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 #touch .steer i { position: absolute; left: calc(94px + var(--sl)); bottom: calc(32px + var(--sb)); width: 64px; height: 64px; border-radius: 50%; background: rgba(255,122,31,.85); border: 3px solid var(--cream); }
 #touch .steer span { position: absolute; bottom: calc(50px + var(--sb)); left: calc(44px + var(--sl)); opacity: .8; font-size: 20px; } #touch .steer span + span { left: calc(188px + var(--sl)); }
 #touch button { pointer-events: auto; position: absolute; border-radius: 50%; font: italic 900 15px var(--display); color: var(--cream); border: 3px solid rgba(255,243,208,.6); touch-action: none; }
-#touch .gas { right: calc(22px + var(--sr)); bottom: calc(24px + var(--sb)); width: 104px; height: 104px; background: rgba(25,167,160,.62); } #touch .drift { right: calc(112px + var(--sr)); bottom: calc(118px + var(--sb)); width: 88px; height: 88px; background: rgba(255,122,31,.7); } #touch .brake { right: calc(140px + var(--sr)); bottom: calc(26px + var(--sb)); width: 80px; height: 80px; font-size: 12px; background: rgba(224,48,74,.62); }
+#touch .drift { right: calc(118px + var(--sr)); bottom: calc(112px + var(--sb)); width: 96px; height: 96px; background: rgba(255,122,31,.7); } #touch .brake { right: calc(152px + var(--sr)); bottom: calc(20px + var(--sb)); width: 84px; height: 84px; font-size: 12px; background: rgba(224,48,74,.62); }
 #touch button.on { filter: brightness(1.5); transform: scale(.94); }
 /* Phones: plain speed read-out under the times, so nothing covers the car or the thumbs. */
 .touch .speed { bottom: auto; top: calc(84px + var(--st)); width: auto; height: auto; display: flex; align-items: baseline; gap: 6px; text-shadow: inherit; }
@@ -66,6 +66,20 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .touch .map { bottom: auto; top: calc(92px + var(--st)); width: 116px; } .touch .board { display: none; }
 .short { .speed { transform: scale(.72); transform-origin: 100% 100%; } .touch .speed { transform: none; } .map { width: 140px; } .pos b { font-size: 54px; } .pos small { font-size: 20px; } .touch .map { top: calc(82px + var(--st)); } #menu h1 { font-size: clamp(36px, calc(var(--h) * 15), 60px); } .tag { margin: 12px 0 10px; } #menu nav { gap: 6px; } #menu button { min-height: 40px; } #menu button.big { min-height: 46px; font-size: 21px; } .rec { margin: 9px 0; } .times b { font-size: 17px; } .times p { grid-template-columns: 1fr 112px; } }
 @media (orientation: portrait) { body:not(.touch) .lap { left: 41%; top: calc(88px + var(--st)); } body:not(.touch) #menu.on { background: rgba(9,24,56,.6); } }
-.touch #menu.main nav { width: min(250px, calc(var(--w) * 70)); }
-.short { #menu nav, .touch #menu.main nav { width: min(370px, calc(var(--w) * 84)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } #menu nav .big { grid-column: 1 / -1; } #menu button { padding: 6px 12px; font-size: 12.5px; } #menu h2 { font-size: 40px; margin-bottom: 10px; } #menu td { padding: 4px 12px; font-size: 14px; } }
+#menu.main nav { width: min(370px, calc(var(--w) * 84)); display: grid; grid-template-columns: 1fr 1fr; gap: 9px 14px; } #menu.main nav .big { grid-column: 1 / -1; } #menu.main nav button { padding-right: 8px; font-size: 13px; } #menu.main nav button.big { font-size: 26px; }
+.short { #menu nav { width: min(370px, calc(var(--w) * 84)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } #menu nav .big { grid-column: 1 / -1; } #menu button { padding: 6px 12px; font-size: 12.5px; } #menu h2 { font-size: 40px; margin-bottom: 10px; } #menu td { padding: 4px 12px; font-size: 14px; } }
+/* Nitro: a bar under the dial, a ring around the button on phones. */
+.speed { margin-bottom: 20px; } .touch .speed { margin: 0; } .touch .tank { display: none; }
+.tank { position: absolute; left: 4px; right: 4px; bottom: -18px; height: 13px; transform: skewX(-14deg); background: rgba(6,14,30,.62); }
+.tank u { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--n, 0) * 100%); background: #58708f; } .tank.ready u { background: linear-gradient(90deg, #1668ff, #4fd8ff); } .tank.lit u { background: #fff; box-shadow: 0 0 14px #4fc3ff; }
+#touch .nitro { right: calc(20px + var(--sr)); bottom: calc(24px + var(--sb)); width: 116px; height: 116px; border: 0; font-size: 18px; background: radial-gradient(circle, rgba(13,33,71,.86) 0 58%, transparent 59%), conic-gradient(#4fd8ff calc(var(--n, 0) * 360deg), rgba(255,243,208,.28) 0); opacity: .75; } #touch .nitro.ready { opacity: 1; } #touch .nitro.lit { background: radial-gradient(circle, #1668ff 0 58%, transparent 59%), conic-gradient(#fff calc(var(--n, 0) * 360deg), rgba(255,243,208,.28) 0); }
+.msg.bonus { font-size: clamp(20px, calc(var(--w) * 2.8), 34px); color: #7fe3ff; }
+/* Garage */
+#menu.garage > * { width: min(340px, calc(var(--w) * 84)); } #menu.garage h2 { margin-bottom: 14px; font-size: clamp(30px, calc(var(--w) * 5), 54px); }
+.pick { display: flex; align-items: center; justify-content: space-between; } .pick b { font: italic 900 32px var(--display); color: var(--yellow); } #menu .pick button { width: 58px; padding: 0; text-align: center; font-style: normal; }
+.about { margin: 10px 0 12px; font-size: 15px; min-height: 2.5em; }
+.bars { display: grid; grid-template-columns: 112px 1fr; gap: 7px 12px; align-items: center; font-size: 12px; font-weight: 700; } .bars i { height: 9px; transform: skewX(-14deg); background: linear-gradient(90deg, var(--teal) var(--v), rgba(255,255,255,.18) 0); }
+.paints { display: flex; gap: 8px; margin: 16px 0; } #menu .paints button { flex: 1; min-height: 44px; padding: 0; background: var(--c); border: 2px solid rgba(255,243,208,.35); } #menu .paints button[aria-pressed=true] { border: 4px solid var(--cream); }
+.short { #menu.garage h2 { display: none; } .about { margin: 6px 0; font-size: 13px; min-height: 2.4em; } .paints { margin: 10px 0; } .bars { gap: 4px 12px; } }
+.short #menu.main { padding-top: calc(8px + var(--st)); padding-bottom: calc(8px + var(--sb)); } .short #menu.main h1 { font-size: clamp(34px, calc(var(--h) * 13), 52px); } .short #menu.main .tag { margin: 9px 0 8px; } .short #menu.main .rec { margin: 7px 0; } .short #menu.main nav button.big { font-size: 21px; }
 @media (prefers-reduced-motion: reduce) { .msg.on { animation: none; } }

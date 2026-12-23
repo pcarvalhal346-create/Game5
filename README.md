@@ -23,15 +23,20 @@ npm run test:e2e   # teste no Chromium sobre dist/ (precisa do Playwright e de `
 
 | Ação | Teclado | Comando | Toque |
 | --- | --- | --- | --- |
-| Acelerar | W / ↑ | RT ou A | GÁS |
+| Acelerar | W / ↑ | RT ou A | automático |
 | Travar / marcha-atrás | S / ↓ | LT | TRAVÃO |
 | Virar | A D / ← → | analógico esquerdo ou D-pad | arrastar à esquerda |
-| Travão de mão / drift | Espaço | B ou RB | DRIFT (também acelera) |
+| Travão de mão / drift | Espaço | B ou RB | DRIFT |
+| Nitro | Shift ou N (manter) | LB | NITRO (um toque) |
 | Câmara traseira / capô | C | Y | ◉ |
 | Reposicionar | R | X | ↺ |
 | Pausa | Esc | Start | ❚❚ |
 
 **Drift:** entra rápido, vira e dá um toque no travão de mão. Mantém o acelerador e usa a direção para fechar ou abrir o ângulo; o jogo ajuda a contravirar.
+
+**Nitro:** enche com drifts, ultrapassagens e no cone de ar de outro carro. Os rivais também o usam.
+
+**Garagem:** VAGA (equilibrado), FAROL (aderência), MARESIA (velocidade) e SARDINHA (arranque e nitro), em seis cores. Os rivais têm carrocerias diferentes, mas todos o mesmo desempenho base.
 
 ## iPhone
 

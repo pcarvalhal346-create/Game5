@@ -3,16 +3,19 @@ import type { Entrant } from '../race/RaceManager';
 import { formatTime } from './Hud';
 
 export type Setting = 'quality' | 'level' | 'sound';
+export interface GarageView { name: string; text: string; stats: Array<[string, number]>; paints: string[]; paint: number }
 export interface MenuHost {
   start(): void;
   resume(): void;
   restart(): void;
   quit(): void;
+  garage(): GarageView;
+  pick(step: number, paint?: number): void; // previous / next car, or a colour
   setting(name: Setting): string; // toggles and returns the new label
   label(name: Setting): string;
   click(): void;
 }
-type Screen = 'main' | 'pause' | 'result' | 'none';
+type Screen = 'main' | 'garage' | 'pause' | 'result' | 'none';
 
 /** Title, pause and result screens; keyboard, mouse, touch and gamepad friendly. */
 export class Menus {
@@ -27,27 +30,38 @@ export class Menus {
       host.click();
       const a = b.dataset.a!;
       if (a === 'quality' || a === 'level' || a === 'sound') b.textContent = host.setting(a);
+      else if (a === 'garage') this.garage();
+      else if (a === 'prev' || a === 'next' || a === 'paint') { if (a === 'paint') host.pick(0, Number(b.dataset.i)); else host.pick(a === 'next' ? 1 : -1); this.garage(`[data-a=${a}]` + (a === 'paint' ? `[data-i="${b.dataset.i}"]` : '')); }
       else (host[a as 'start'] as () => void)();
     });
   }
   private button(action: string, text: string, big = false) { return `<button data-a="${action}" class="${big ? 'big' : ''}">${text}</button>`; }
-  private open(screen: Screen, html: string) {
+  private open(screen: Screen, html: string, focus = 'button') {
     this.screen = screen;
     this.root.className = 'on ' + screen;
     this.root.innerHTML = html;
-    if (!document.body.classList.contains('touch')) this.root.querySelector('button')?.focus();
+    if (!document.body.classList.contains('touch')) this.root.querySelector<HTMLElement>(focus)?.focus();
   }
   close() { this.screen = 'none'; this.root.className = ''; this.root.innerHTML = ''; }
 
-  main(best: number) {
+  private garage(focus = '[data-a=next]') {
+    const g = this.host.garage(); // also moves the car clear of the panel
+    this.open('garage', `<h2>GARAGEM</h2>
+      <div class="pick"><button data-a="prev" aria-label="Carro anterior">◀</button><b>${g.name}</b><button data-a="next" aria-label="Carro seguinte">▶</button></div>
+      <p class="about">${g.text}</p>
+      <div class="bars">${g.stats.map(([n, v]) => `<span>${n}</span><i style="--v:${Math.round(Math.min(1, Math.max(0.08, v)) * 100)}%"></i>`).join('')}</div>
+      <div class="paints">${g.paints.map((c, i) => `<button data-a="paint" data-i="${i}" aria-label="Cor ${i + 1}" aria-pressed="${i === g.paint}" style="--c:${c}"></button>`).join('')}</div>
+      <nav>${this.button('quit', 'PRONTO', true)}</nav>`, focus);
+  }
+  main(best: number, car: string) {
     const h = this.host;
     this.open('main', `
       <h1><span>ATLANTIC</span><span>RUSH <em>’96</em></span></h1>
       <p class="tag">Costa do Farol · 3 voltas · 4 pilotos</p>
-      <nav>${this.button('start', 'CORRER', true)}${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
+      <nav>${this.button('start', 'CORRER', true)}<button data-a="garage">CARRO: ${car}</button>${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
       <p class="rec">MELHOR VOLTA <b>${formatTime(best)}</b></p>
-      <dl class="keys"><div><dt>W A S D / setas</dt><dd>conduzir</dd></div><div><dt>Espaço</dt><dd>travão de mão / drift</dd></div><div><dt>C</dt><dd>câmara</dd></div><div><dt>R</dt><dd>reposicionar</dd></div><div><dt>Esc</dt><dd>pausa</dd></div></dl>
-      <p class="how">Vira e carrega em <b>DRIFT</b>. Contravira para sair da derrapagem.</p>`);
+      <dl class="keys"><div><dt>W A S D / setas</dt><dd>conduzir</dd></div><div><dt>Espaço</dt><dd>travão de mão / drift</dd></div><div><dt>Shift ou N</dt><dd>nitro</dd></div><div><dt>C</dt><dd>câmara</dd></div><div><dt>R</dt><dd>reposicionar</dd></div><div><dt>Esc</dt><dd>pausa</dd></div></dl>
+      <p class="how">O carro acelera sozinho. <b>DRIFT</b> e ultrapassagens enchem o <b>NITRO</b>.</p>`);
   }
   pause() {
     const h = this.host;

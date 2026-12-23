@@ -29,7 +29,10 @@ export class CameraRig {
   bump(strength: number) { this.shake = Math.min(1, this.shake + strength * 0.07); }
   resize(aspect: number) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   /** Shifts the picture sideways so the car sits beside the title menu. */
-  frameRight(on: boolean) { if (on && this.camera.aspect > 1.2) this.camera.setViewOffset(100, 100, -20, 0, 100, 100); else this.camera.clearViewOffset(); }
+  frameRight(on: boolean, shift = 20) {
+    const w = this.camera.aspect * 1000; // setViewOffset derives the aspect from these sizes
+    if (on && this.camera.aspect > 1.2) this.camera.setViewOffset(w, 1000, (-shift / 100) * w, 0, w, 1000); else this.camera.clearViewOffset();
+  }
 
   /** @param orbit extra angle for the menu's rotating view (0 while racing) */
   update(dt: number, view: CarView, time: number, orbit: number) {
@@ -40,20 +43,21 @@ export class CameraRig {
     const bend = this.path.curvatureAt(car.hit.s + 12 + car.speed * 0.75);
     const target = view.heading - car.slip * (1 - C.driftFollow) + (orbit ? orbit : clamp(bend * 22, -1, 1) * C.anticipation * v);
     this.shake = damp(this.shake, 0, 5, dt);
-    const jitter = this.shake * 0.35 + (v > 0.8 ? (v - 0.8) * 0.05 : 0);
+    const jitter = this.shake * 0.35 + (v > 0.8 ? Math.min(0.4, v - 0.8) * 0.05 : 0) + car.boost * 0.012;
     if (this.snapNext) { this.yaw = target; this.y = p.y; this.lean = 0; this.dist = C.distance; }
     this.yaw += wrapAngle(target - this.yaw) * (1 - Math.exp(-(orbit ? 30 : C.follow) * dt));
     this.y = damp(this.y, p.y, 16, dt);
     this.lean = damp(this.lean, clamp(-car.yawRate * v * 0.07, -0.06, 0.06), 5, dt);
 
     if (this.mode === 'hood' && !orbit) {
-      const root = view.parts.root;
-      this.offset.set(0, C.hood.y, C.hood.z).applyQuaternion(root.quaternion);
+      const root = view.root;
+      const [hy, hz] = view.parts.hood;
+      this.offset.set(0, hy, hz).applyQuaternion(root.quaternion);
       cam.position.copy(p).add(this.offset);
-      this.look.set(-car.slip * 6, C.hood.y - 0.5, C.hood.z - 14).applyQuaternion(root.quaternion).add(p);
-      this.fov = damp(this.fov, C.hood.fov * portrait + C.fovSpeed * 0.7 * v, 5, dt);
+      this.look.set(-car.slip * 6, hy - 0.5, hz - 14).applyQuaternion(root.quaternion).add(p);
+      this.fov = damp(this.fov, C.hood.fov * portrait + C.fovSpeed * 0.7 * v + car.boost * C.fovBoost, 5, dt);
     } else {
-      this.dist = damp(this.dist, (C.distance + v * 0.9 - clamp(car.accelLong, -12, 9) * 0.035) * (orbit ? 1.05 : 1), 5, dt);
+      this.dist = damp(this.dist, (C.distance + v * 0.9 + car.boost * 0.7 - clamp(car.accelLong, -12, 9) * 0.035) * (orbit ? 1.05 : 1), 5, dt);
       const s = Math.sin(this.yaw), c = -Math.cos(this.yaw);
       let x = p.x - s * this.dist, z = p.z - c * this.dist;
       // Stay between the barriers so the view never ends up inside a wall or hill.
@@ -62,7 +66,7 @@ export class CameraRig {
       x += Math.cos(h.heading) * over; z += Math.sin(h.heading) * over;
       cam.position.set(x, Math.max(this.y + C.height, h.y + 1), z);
       this.look.set(p.x + s * C.lookAhead * (orbit ? 0.02 : 1), this.y + (orbit ? 0.7 : C.look), p.z + c * C.lookAhead * (orbit ? 0.02 : 1));
-      this.fov = damp(this.fov, C.fov * portrait + C.fovSpeed * v * v, 4, dt);
+      this.fov = damp(this.fov, C.fov * portrait + C.fovSpeed * v * v + car.boost * C.fovBoost, 4, dt);
     }
     if (jitter > 0.001) {
       cam.position.x += Math.sin(time * 71) * jitter * 0.3;

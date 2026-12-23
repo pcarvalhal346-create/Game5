@@ -11,12 +11,13 @@ import { TrackPath } from '../track/TrackPath';
 import { Hud } from '../ui/Hud';
 import { Menus, type Setting } from '../ui/Menus';
 import { TouchControls } from '../ui/TouchControls';
-import { LIVERIES } from '../vehicle/CarModel';
+import { PAINTS, RIVALS } from '../vehicle/CarModel';
+import { CARS, carStats, type CarId } from '../vehicle/cars';
 import { CarView } from '../vehicle/CarView';
 import { World } from '../world/World';
 
 const SAVE = 'atlantic-rush-96';
-interface Save { best: number; quality: 'auto' | Quality; level: Level; sound: boolean }
+interface Save { best: number; quality: 'auto' | Quality; level: Level; sound: boolean; car: CarId; paint: number }
 const QUALITIES = ['auto', 'alta', 'media', 'baixa'] as const, RACE_LEVELS = ['facil', 'normal', 'dificil'] as const;
 const NAMES: Record<string, string> = { auto: 'AUTO', alta: 'ALTA', media: 'MÉDIA', baixa: 'BAIXA', facil: 'FÁCIL', normal: 'NORMAL', dificil: 'DIFÍCIL' };
 const next = <T>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length];
@@ -33,6 +34,7 @@ export class Game {
   readonly views: CarView[];
   readonly hud = new Hud(this.path);
   readonly menus: Menus;
+  private readonly touch: TouchControls;
   private readonly effects: Effects;
   private readonly pipeline: Pipeline;
   // Automatic quality: starts by device, only ever steps down when frames run late.
@@ -41,7 +43,7 @@ export class Game {
   private late = 0;
   private lateFrames = 0;
   private slowRuns = 0;
-  private readonly save: Save = { best: 0, quality: 'auto', level: 'normal', sound: true };
+  private readonly save: Save = { best: 0, quality: 'auto', level: 'normal', sound: true, car: 'vaga', paint: 0 };
   paused = false;
   time = 0;
   private acc = 0;
@@ -56,11 +58,12 @@ export class Game {
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV || location.search.includes('test');
     this.world = new World(this.path, this.renderer);
     this.pipeline = new Pipeline(this.renderer, this.world.scene, this.rig.camera);
-    this.views = this.race.cars.map((c, i) => new CarView(c, LIVERIES[i], this.path));
+    this.views = this.race.cars.map((c, i) => (i ? new CarView(c, ...RIVALS[i - 1], this.path) : new CarView(c, this.save.car, PAINTS[this.save.paint], this.path)));
+    this.race.player.car.fit(this.spec);
     this.effects = new Effects(this.race.cars.length);
-    this.world.scene.add(this.effects.group, ...this.views.map((v) => v.parts.root));
+    this.world.scene.add(this.effects.group, ...this.views.map((v) => v.root));
 
-    new TouchControls(this.input);
+    this.touch = new TouchControls(this.input);
     this.corner('pause', 'Pausa', '❚❚');
     this.corner('camera', 'Câmara', '◉');
     this.corner('reset', 'Reposicionar', '↺');
@@ -74,6 +77,15 @@ export class Game {
         else { s.quality = next(QUALITIES, s.quality); if (s.quality !== 'auto') this.quality = s.quality; this.scale = 1; this.resize(); }
         this.store();
         return this.label(n);
+      },
+      garage: () => { this.rig.frameRight(true, 31); return { ...this.spec, stats: carStats(this.spec), paints: PAINTS.map((p) => p.base), paint: this.save.paint }; },
+      pick: (step, paint) => {
+        const s = this.save;
+        if (paint !== undefined && PAINTS[paint]) s.paint = paint;
+        s.car = CARS[(CARS.indexOf(this.spec) + step + CARS.length) % CARS.length].id;
+        this.race.player.car.fit(this.spec);
+        this.views[0].dress(s.car, PAINTS[s.paint]);
+        this.store();
       },
       click: () => this.audio.click(),
     });
@@ -89,6 +101,7 @@ export class Game {
     this.race.events = {
       onCount: (n) => { this.audio.count(n === 0); this.hud.message(n ? String(n) : 'VAI!', n ? 0.8 : 1.1, this.time, n ? 'count' : 'go'); },
       onCheckpoint: (e) => { if (e.human && e.checkpoint % 2) this.audio.checkpoint(); },
+      onOvertake: (e) => { if (e.human) { this.audio.overtake(); this.hud.bonus('ULTRAPASSAGEM · +NITRO', this.time); } },
       onLap: (e, _t, best) => {
         if (!e.human) return;
         if (this.save.best === 0 || e.lastLap < this.save.best) { this.save.best = e.lastLap; this.record = true; this.store(); }
@@ -111,9 +124,10 @@ export class Game {
     b.addEventListener('click', () => { b.blur(); this.action(action); });
     stage.el.append(b);
   }
+  private get spec() { return CARS.find((c) => c.id === this.save.car)!; }
   private label(n: Setting) { return n === 'quality' ? `GRÁFICOS: ${NAMES[this.save.quality]}` : n === 'level' ? `RIVAIS: ${NAMES[this.save.level]}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
   private load() {
-    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.best = s.best; if (typeof s.sound === 'boolean') this.save.sound = s.sound; if (QUALITIES.includes(s.quality)) this.save.quality = s.quality; if (RACE_LEVELS.includes(s.level)) this.save.level = s.level; } catch { /* private mode or damaged save: defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(SAVE) ?? '{}'); if (Number.isFinite(s.best)) this.save.best = s.best; if (typeof s.sound === 'boolean') this.save.sound = s.sound; if (QUALITIES.includes(s.quality)) this.save.quality = s.quality; if (RACE_LEVELS.includes(s.level)) this.save.level = s.level; if (CARS.some((c) => c.id === s.car)) this.save.car = s.car; if (PAINTS[s.paint]) this.save.paint = s.paint; } catch { /* private mode or damaged save: defaults */ }
   }
   private store() { try { localStorage.setItem(SAVE, JSON.stringify(this.save)); } catch { /* storage unavailable */ } }
 
@@ -122,6 +136,7 @@ export class Game {
       if (a === 'up') this.menus.move(-1); else if (a === 'down') this.menus.move(1);
       else if (a === 'confirm') this.menus.confirm();
       else if (a === 'pause' && this.menus.screen === 'pause') this.setPaused(false);
+      else if (a === 'pause' && this.menus.screen === 'garage') this.toMenu();
       return;
     }
     if (a === 'pause') this.setPaused(true);
@@ -156,7 +171,7 @@ export class Game {
     this.race.attract();
     this.rig.frameRight(true);
     this.hud.show(false);
-    this.menus.main(this.save.best);
+    this.menus.main(this.save.best, this.spec.name);
     document.body.classList.remove('racing');
   }
   private fresh() {
@@ -177,7 +192,7 @@ export class Game {
     this.pipeline.setQuality(this.quality);
     this.pipeline.resize(w, h, ratio);
     this.rig.resize(w / h);
-    this.rig.frameRight(this.race.phase === 'attract');
+    this.rig.frameRight(this.race.phase === 'attract', this.menus.screen === 'garage' ? 31 : 20);
     this.effects.setScale(h * ratio * 0.9);
   }
 
@@ -205,6 +220,10 @@ export class Game {
     // Always poll, so gamepad menu navigation works; only a racing human gets the wheel.
     const driving = !this.paused && !race.autopilot && (race.phase === 'racing' || race.phase === 'countdown');
     this.input.poll(driving ? player.controls : this.idle);
+    const tap = this.input.touch;
+    race.cruise = tap.auto;
+    if (tap.nitro && (tap.brake || player.spent || player.nitro <= (player.boosting ? 0 : TUNING.nitro.min))) tap.nitro = false;
+    this.touch.tank(player.nitro, player.nitro > TUNING.nitro.min, player.boosting);
     if (!this.paused) {
       this.time += dt;
       this.acc += dt;
@@ -225,9 +244,9 @@ export class Game {
         this.menus.result(race.ranking, race.player, this.record);
       }
     }
-    this.pipeline.render(this.race.phase === 'racing' ? Math.max(0, player.speed / 68 - 0.35) : 0);
+    this.pipeline.render(this.race.phase === 'racing' ? Math.max(0, Math.min(1.1, player.speed / 68) - 0.35) + player.boost * 0.35 : 0);
   }
-  private readonly idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  private readonly idle = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
 
   /** One-shot physics events -> sound, sparks, camera shake. */
   private consume(step: number) {
@@ -240,6 +259,7 @@ export class Game {
         if (i === 0 && this.race.phase !== 'attract') { this.audio.collision(c.impact); this.rig.bump(c.impact); }
         c.impact = 0; c.impactX = 0;
       }
+      if (c.ignited) { if (i === 0 && this.race.phase !== 'attract') { this.audio.ignite(); this.rig.bump(2.5); } c.ignited = false; }
       if (c.shifted) { if (i === 0 && this.race.phase !== 'attract') this.audio.shift(); c.shifted = false; }
     }
   }

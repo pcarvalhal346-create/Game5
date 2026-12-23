@@ -30,6 +30,7 @@ export interface Entrant {
 export interface RaceEvents {
   onCount?(n: number): void; // 3, 2, 1, 0 = GO
   onLap?(e: Entrant, lapTime: number, best: boolean): void;
+  onOvertake?(e: Entrant): void;
   onCheckpoint?(e: Entrant): void;
   onFinish?(e: Entrant): void;
 }
@@ -46,8 +47,12 @@ export class RaceManager {
   readonly line: RacingLine;
   /** Lets the AI drive the human entrant too (demo and tests). */
   autopilot = false;
+  /** The human has no throttle pedal: the car also slows by itself for tight bends. */
+  cruise = false;
   level: Level = 'normal';
   events: RaceEvents = {};
+  private readonly ahead = new Int8Array((R.opponents + 1) ** 2); // last known sign of progress(i) - progress(j)
+  private readonly passed = new Float32Array((R.opponents + 1) ** 2); // time before the pair can score again
 
   constructor(readonly path: TrackPath) {
     this.line = new RacingLine(path);
@@ -73,8 +78,10 @@ export class RaceManager {
       const s = -8 - slot * R.gridGap;
       e.car.place(s, slot % 2 ? 3 : -3);
       e.ai.reset();
+      e.car.nitro = TUNING.nitro.start; e.car.controls.nitro = false;
       Object.assign(e, { lap: 0, checkpoint: 1, progress: s, prevS: e.car.hit.s, lapStart: 0, lastLap: 0, bestLap: 0, finishTime: 0, place: slot + 1 });
     });
+    this.ahead.fill(0); this.passed.fill(0);
     this.time = 0; this.wrongWay = 0;
     this.rank();
   }
@@ -126,7 +133,14 @@ export class RaceManager {
         if (e.ai.needsReset) { e.ai.needsReset = false; this.respawn(e.car); }
       }
     }
+    this.duels(dt);
     player.car.assist = this.autopilot || this.phase !== 'racing' ? 0 : 1;
+    const c0 = player.car, v0 = c0.speed;
+    c0.ease = 0;
+    if (this.cruise && c0.assist && !c0.drifting && !c0.controls.handbrake) {
+      const safe = this.line.speed[this.path.indexAt(c0.hit.s + v0 * 0.25)] * TUNING.vehicle.easeMargin;
+      c0.ease = clamp((v0 - safe) / 8, 0, 1);
+    }
     for (const car of this.cars) car.step(dt);
     for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) collideCars(this.cars[i], this.cars[j]);
     if (this.phase === 'attract') return;
@@ -136,6 +150,30 @@ export class RaceManager {
     const c = player.car;
     const back = c.vx * Math.sin(c.hit.heading) - c.vz * Math.cos(c.hit.heading) < -4;
     this.wrongWay = back ? this.wrongWay + dt : 0;
+  }
+
+  /** Slipstream and overtakes, the two ways of earning nitro from other cars. */
+  private duels(dt: number) {
+    const n = this.entrants.length, T = TUNING.nitro, L = this.path.length;
+    for (let i = 0; i < n; i++) {
+      const e = this.entrants[i], a = e.car;
+      let wake = 0;
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const o = this.entrants[j], b = o.car, k = i * n + j;
+        const gap = mod(b.hit.s - a.hit.s + L / 2, L) - L / 2;
+        if (gap > 4 && gap < T.draftRange && a.forward > 25 && b.forward > 20 && Math.abs(b.hit.lat - a.hit.lat) < T.draftWidth) wake = 1;
+        if (this.passed[k] > 0) this.passed[k] -= dt;
+        const sign = Math.sign(e.progress - o.progress);
+        if (sign > 0 && this.ahead[k] < 0 && Math.abs(gap) < 15 && this.passed[k] <= 0 && this.phase === 'racing' && !e.finishTime) {
+          this.passed[k] = this.passed[j * n + i] = 5; // swapping places back and forth earns nothing
+          a.charge(T.overtake);
+          this.events.onOvertake?.(e);
+        }
+        if (sign) this.ahead[k] = sign;
+      }
+      a.wake += (wake - a.wake) * Math.min(1, dt * 4);
+    }
   }
 
   private track(e: Entrant) {

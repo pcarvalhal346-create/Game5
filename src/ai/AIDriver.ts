@@ -62,6 +62,8 @@ export class AIDriver {
     c.throttle = diff > 0 ? clamp(diff * 0.6 + 0.25, 0, 1) : 0;
     c.brake = diff < -1.2 ? clamp(-diff * 0.22, 0, 1) : 0;
     if (v < 1) c.brake = 0;
+    // Nitro only where the road allows it: straight wheel and speed to find.
+    c.nitro = v > 20 && Math.abs(c.steer) < 0.35 && diff > (car.boosting ? 1 : 5) && car.nitro > (car.boosting ? 0 : 0.6);
 
     this.stuck = v < 2 ? this.stuck + dt : 0;
     if (this.stuck > 2.5 || Math.abs(wrapAngle(car.heading - car.hit.heading)) > 2) { this.needsReset = true; this.stuck = 0; }

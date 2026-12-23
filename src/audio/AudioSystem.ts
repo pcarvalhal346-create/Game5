@@ -12,6 +12,7 @@ export class AudioSystem {
   private tyre!: { filter: BiquadFilterNode; gain: GainNode; tone: OscillatorNode; toneGain: GainNode };
   private wind!: { filter: BiquadFilterNode; gain: GainNode };
   private road!: GainNode;
+  private jet!: GainNode;
   private noise!: AudioBuffer;
   private lastHit = 0;
   volume = 0.8;
@@ -57,6 +58,8 @@ export class AudioSystem {
     const wg = gain(0, this.master), wf = filter('bandpass', 700, 0.6, wg);
     loop(wf);
     this.wind = { filter: wf, gain: wg };
+    this.jet = gain(0, this.master);
+    loop(filter('bandpass', 1500, 0.8, this.jet)); loop(filter('lowpass', 160, 2, this.jet));
     this.road = gain(0, this.master);
     loop(filter('lowpass', 210, 0.8, this.road));
   }
@@ -84,6 +87,7 @@ export class AudioSystem {
     set(this.tyre.tone.frequency, 610 + v * 4.5 + Math.sin(t * 23) * 24, 0.05);
     set(this.tyre.toneGain.gain, Math.min(1, slide) * 0.035 * level, 0.07);
     set(this.wind.gain.gain, clamp(v / 70, 0, 1.1) ** 2 * 0.16 * level); set(this.wind.filter.frequency, 420 + v * 15);
+    set(this.jet.gain, car.boost * 0.34 * level * echo, 0.05);
     set(this.road.gain, (loose || surface === 'curb' ? 0.55 : 0.12) * clamp(v / 25, 0, 1) * level);
   }
 
@@ -108,6 +112,8 @@ export class AudioSystem {
     o.onended = () => { o.disconnect(); g.disconnect(); };
   }
 
+  ignite() { this.burst(700, 0.8, 0.45, 0.6, 'lowpass'); this.burst(3200, 1, 0.3, 0.22); this.tone(70, 190, 0.35, 0.3, 'sine'); }
+  overtake() { this.tone(660, 990, 0.12, 0.09, 'triangle'); this.tone(990, 1480, 0.16, 0.08, 'triangle', 0.09); }
   shift() { this.burst(1700, 1.4, 0.07, 0.16); this.tone(130, 70, 0.08, 0.16, 'square'); }
   collision(strength: number) {
     const now = performance.now();
