@@ -1,3 +1,4 @@
+import { stage, stageX } from './stage';
 import type { Input } from '../core/Input';
 import { clamp } from '../core/math';
 
@@ -8,20 +9,20 @@ export class TouchControls {
     const el = (this.root = document.createElement('div'));
     el.id = 'touch';
     el.innerHTML = '<div class="steer"><i></i><span>◀</span><span>▶</span></div><div class="pedals"><button class="drift" aria-label="Derrapar">DRIFT</button><button class="brake" aria-label="Travar">TRAVÃO</button><button class="gas" aria-label="Acelerar">GÁS</button></div>';
-    document.body.append(el);
+    stage.el.append(el);
     const t = input.touch;
     const zone = el.querySelector<HTMLElement>('.steer')!, knob = zone.querySelector<HTMLElement>('i')!;
     let id = -1, origin = 0;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
-      const range = 62, d = e.clientX - origin;
-      if (Math.abs(d) > range) origin = e.clientX - Math.sign(d) * range; // the stick follows a long drag
+      const range = 62, d = stageX(e) - origin;
+      if (Math.abs(d) > range) origin = stageX(e) - Math.sign(d) * range; // the stick follows a long drag
       const v = clamp(d / range, -1, 1);
       t.steer = Math.sign(v) * Math.abs(v) ** 1.25;
       knob.style.transform = `translateX(${v * range}px)`;
     };
     const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; t.steer = 0; knob.style.transform = ''; } };
-    zone.addEventListener('pointerdown', (e) => { id = e.pointerId; origin = e.clientX; zone.setPointerCapture(id); move(e); });
+    zone.addEventListener('pointerdown', (e) => { id = e.pointerId; origin = stageX(e); zone.setPointerCapture(id); move(e); });
     zone.addEventListener('pointermove', move);
     zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
     for (const k of ['gas', 'brake', 'drift'] as const) {
@@ -32,7 +33,7 @@ export class TouchControls {
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     const coarse = matchMedia('(pointer: coarse)').matches;
-    const show = () => { t.active = true; document.body.classList.add('touch'); };
+    const show = () => { t.active = true; document.body.classList.add('touch'); window.dispatchEvent(new Event('resize')); };
     if (coarse) show();
     window.addEventListener('touchstart', show, { once: true, passive: true });
   }

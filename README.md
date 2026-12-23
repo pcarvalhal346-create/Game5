@@ -35,6 +35,8 @@ npm run test:e2e   # teste no Chromium sobre dist/ (precisa do Playwright e de `
 
 ## iPhone
 
+Joga-se sempre na horizontal: com o telemóvel ao alto, ou com a rotação bloqueada, o jogo desenha-se deitado e basta virar o aparelho.
+
 Aloja `dist/` em HTTPS, abre no Safari e escolhe *Partilhar → Adicionar ao ecrã principal*. Abre em ecrã inteiro, com ícone e, depois da primeira visita, sem rede. O som só arranca após o primeiro toque; se não ouvires nada, vê se o interruptor de silêncio está desligado.
 
 Para a App Store é preciso um Mac com Xcode e conta de programador Apple. O caminho natural é envolver `dist/` com o Capacitor; esse projeto nativo ainda não está incluído.

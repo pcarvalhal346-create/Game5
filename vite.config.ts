@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
     base: './',
     plugins: artifact ? [classicScript] : [],
     build: {
-      target: 'es2022', chunkSizeWarningLimit: 900, outDir: artifact ? 'dist-artifact' : 'dist',
+      target: 'es2022', cssTarget: 'safari15', chunkSizeWarningLimit: 900, outDir: artifact ? 'dist-artifact' : 'dist',
       rollupOptions: artifact ? { output: { format: 'iife' as const } } : {},
     },
     test: { include: ['tests/**/*.test.ts'] },

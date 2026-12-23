@@ -126,8 +126,18 @@ async function iphone() {
   await touch('touchEnd', []);
   await page.tap('.corner.pause');
   check('pause button works', (await state(page)).paused);
+  await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+  await page.waitForTimeout(300);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(600);
+  check('upright phone still plays sideways', await page.evaluate(() => { const c = window.game.rig.camera; return c.aspect > 1.5 && document.documentElement.classList.contains('turned'); }));
   await page.tap('button[data-a=resume]'); await page.waitForTimeout(500);
+  // Along the turned stage, "right" is down the physical screen.
+  const u = await state(page), st = { x: 70, y: 120, id: 3 };
+  await touch('touchStart', [st]); await touch('touchMove', [{ ...st, y: 182 }]);
+  const steer = await page.evaluate(() => window.game.input.touch.steer);
+  await touch('touchEnd', []);
+  check('steering follows the turned screen', steer > 0.9 && !u.paused, steer.toFixed(2));
   await page.screenshot({ path: 'screenshots/iphone-portrait.png' });
   check('no console errors', errors.length === 0, errors.join(' | '));
   await ctx.close();

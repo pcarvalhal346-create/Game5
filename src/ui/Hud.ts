@@ -1,3 +1,4 @@
+import { stage } from './stage';
 import { TUNING } from '../config/tuning';
 
 import type { RaceManager } from '../race/RaceManager';
@@ -33,7 +34,7 @@ export class Hud {
       <canvas class="map" width="150" height="110"></canvas>
       <div class="speed"><canvas class="dial" width="190" height="190"></canvas><b data-k="kmh">0</b><small>km/h</small><i data-k="gear">1</i></div>
       <div class="msg" data-k="msg"></div><div class="warn" data-k="warn">SENTIDO CONTRÁRIO</div>`;
-    document.body.append(r);
+    stage.el.append(r);
     r.querySelectorAll<HTMLElement>('[data-k]').forEach((e) => (this.el[e.dataset.k!] = e));
     this.dial = r.querySelector<HTMLCanvasElement>('.dial')!.getContext('2d')!;
     const mapEl = r.querySelector<HTMLCanvasElement>('.map')!;

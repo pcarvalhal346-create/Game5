@@ -1,3 +1,4 @@
+import { layoutStage, stage } from '../ui/stage';
 import { WebGLRenderer } from 'three';
 import { AudioSystem } from '../audio/AudioSystem';
 import { CameraRig } from '../camera/CameraRig';
@@ -108,7 +109,7 @@ export class Game {
     const b = document.createElement('button');
     b.className = 'corner ' + action; b.title = title; b.setAttribute('aria-label', title); b.textContent = icon; b.tabIndex = -1;
     b.addEventListener('click', () => { b.blur(); this.action(action); });
-    document.body.append(b);
+    stage.el.append(b);
   }
   private label(n: Setting) { return n === 'quality' ? `GRÁFICOS: ${NAMES[this.save.quality]}` : n === 'level' ? `RIVAIS: ${NAMES[this.save.level]}` : `SOM: ${this.save.sound ? 'LIGADO' : 'DESLIGADO'}`; }
   private load() {
@@ -136,12 +137,19 @@ export class Game {
     document.body.classList.toggle('racing', !v);
   }
   start() {
+    this.goFullscreen();
     this.fresh();
     this.race.start();
     this.rig.frameRight(false);
     this.menus.close();
     this.hud.show(true);
     document.body.classList.add('racing');
+  }
+  /** Phones that allow it (not iPhone) also hide the browser bars and lock the orientation. */
+  private goFullscreen() {
+    if (!this.input.touch.active || document.fullscreenElement) return;
+    const lock = () => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+    try { void document.documentElement.requestFullscreen?.().then(lock).catch(() => {}); } catch { /* not supported */ }
   }
   toMenu() {
     this.fresh();
@@ -160,7 +168,8 @@ export class Game {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    layoutStage();
+    const w = stage.width, h = stage.height;
     const L = LEVELS[this.quality], ratio = Math.min(window.devicePixelRatio, L.dpr, L.lines / Math.min(w, h)) * this.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);

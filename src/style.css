@@ -3,6 +3,9 @@
   --display: "Arial Black", "Helvetica Neue", Impact, sans-serif; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0d4fc4; color: var(--cream); font-family: "Trebuchet MS", "Avenir Next", system-ui, sans-serif; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+#stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; }
+/* Quarter turn: the stage's left edge is the top of the phone. */
+.turned { --sl: env(safe-area-inset-top, 0px); --st: env(safe-area-inset-right, 0px); --sr: env(safe-area-inset-bottom, 0px); --sb: env(safe-area-inset-left, 0px); }
 canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #boot { position: fixed; inset: 0; display: grid; place-content: center; font: italic 900 24px var(--display); background: var(--navy); z-index: 9; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
@@ -25,27 +28,27 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .speed .dial { position: absolute; inset: 0; width: 100%; height: 100%; }
 .speed b { position: absolute; left: 0; right: 0; top: 66px; text-align: center; font-size: 52px; line-height: 1; letter-spacing: -.04em; } .speed small { position: absolute; left: 0; right: 0; top: 118px; text-align: center; font-size: 13px; font-weight: 700; }
 .speed i { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); min-width: 34px; text-align: center; font: italic 900 24px/32px var(--display); background: var(--orange); color: var(--navy); }
-.msg { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: italic 900 clamp(38px, 8vw, 92px)/1 var(--display); opacity: 0; color: var(--cream); letter-spacing: -.02em; text-shadow: 0 4px 24px rgba(4,12,28,.7); }
-.msg.on { opacity: 1; animation: pop .22s ease-out; } .msg.count { font-size: clamp(90px, 20vw, 190px); color: var(--yellow); } .msg.go { color: #5ff0e4; } .msg.info { font-size: clamp(28px, 5vw, 56px); }
+.msg { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: italic 900 clamp(38px, calc(var(--w) * 8), 92px)/1 var(--display); opacity: 0; color: var(--cream); letter-spacing: -.02em; text-shadow: 0 4px 24px rgba(4,12,28,.7); }
+.msg.on { opacity: 1; animation: pop .22s ease-out; } .msg.count { font-size: clamp(90px, calc(var(--w) * 20), 190px); color: var(--yellow); } .msg.go { color: #5ff0e4; } .msg.info { font-size: clamp(28px, calc(var(--w) * 5), 56px); }
 @keyframes pop { from { transform: scale(1.7); opacity: 0; } }
 .warn { position: absolute; left: 50%; top: 44%; transform: translateX(-50%); display: none; background: #e0304a; padding: 8px 20px; font: italic 900 24px var(--display); text-shadow: none; white-space: nowrap; } .warn.on { display: block; }
 
-#menu { position: fixed; inset: 0; display: none; padding: calc(24px + var(--st)) calc(24px + var(--sr)) calc(20px + var(--sb)) calc(6vw + var(--sl)); overflow-y: auto; touch-action: pan-y; }
+#menu { position: fixed; inset: 0; display: none; padding: calc(24px + var(--st)) calc(24px + var(--sr)) calc(20px + var(--sb)) calc(calc(var(--w) * 6) + var(--sl)); overflow-y: auto; touch-action: pan-y; }
 #menu.on { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: linear-gradient(100deg, rgba(9,24,56,.9) 0%, rgba(9,24,56,.72) 34%, rgba(9,24,56,0) 62%); }
 #menu.pause, #menu.result { align-items: center; background: rgba(9,24,56,.72); }
 #menu > * { flex: none; }
-#menu h1 { margin: 0; font: italic 900 clamp(44px, min(9vw, 17vh), 124px)/.86 var(--display); letter-spacing: -.055em; text-shadow: 0 4px 0 var(--orange), 0 8px 0 var(--navy); }
+#menu h1 { margin: 0; font: italic 900 clamp(44px, min(calc(var(--w) * 9), calc(var(--h) * 17)), 124px)/.86 var(--display); letter-spacing: -.055em; text-shadow: 0 4px 0 var(--orange), 0 8px 0 var(--navy); }
 #menu h1 span { display: block; } #menu h1 span + span { padding-left: .55em; } #menu h1 em { color: var(--yellow); }
-#menu h2 { margin: 0 0 18px; font: italic 900 clamp(36px, 7vw, 76px)/1 var(--display); letter-spacing: -.04em; text-shadow: 0 5px 0 var(--orange); }
+#menu h2 { margin: 0 0 18px; font: italic 900 clamp(36px, calc(var(--w) * 7), 76px)/1 var(--display); letter-spacing: -.04em; text-shadow: 0 5px 0 var(--orange); }
 .tag { margin: 20px 0 18px; font-weight: 700; font-style: italic; }
-#menu nav { display: flex; flex-direction: column; gap: 9px; width: min(320px, 80vw); }
+#menu nav { display: flex; flex-direction: column; gap: 9px; width: min(320px, calc(var(--w) * 80)); }
 #menu button { min-height: 44px; padding: 8px 20px; text-align: left; font: italic 900 16px var(--display); color: var(--cream); background: rgba(13,33,71,.92); border-left: 6px solid var(--teal); transform: skewX(-8deg); }
 #menu button.big { font-size: 26px; min-height: 58px; background: var(--orange); color: var(--navy); border-color: var(--yellow); }
 #menu button:hover, #menu button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 .rec { margin: 16px 0; font-size: 14px; font-weight: 700; } .rec b { color: var(--yellow); font-size: 18px; margin-left: 6px; }
 .keys { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; max-width: 520px; font-size: 13px; } .keys div { display: flex; gap: 7px; } .keys dt { font-weight: 700; color: var(--yellow); } .keys dd { margin: 0; }
 .how { display: none; margin: 0; font-size: 14px; } .touch .keys { display: none; } .touch .how { display: block; }
-#menu table { border-collapse: collapse; font-weight: 700; font-size: clamp(14px, 2.2vw, 20px); font-variant-numeric: tabular-nums; } #menu td { padding: 7px 14px; background: rgba(13,33,71,.8); border-bottom: 3px solid transparent; background-clip: padding-box; } #menu tr.me td { background-color: var(--teal); color: #fff; }
+#menu table { border-collapse: collapse; font-weight: 700; font-size: clamp(14px, calc(var(--w) * 2.2), 20px); font-variant-numeric: tabular-nums; } #menu td { padding: 7px 14px; background: rgba(13,33,71,.8); border-bottom: 3px solid transparent; background-clip: padding-box; } #menu tr.me td { background-color: var(--teal); color: #fff; }
 
 .corner { position: fixed; z-index: 3; display: none; width: 46px; height: 42px; background: rgba(13,33,71,.66); color: var(--cream); font-size: 17px; line-height: 42px; padding: 0; transform: skewX(-8deg); }
 .racing.touch .corner { display: block; } .corner.pause { left: calc(50% - 206px); top: calc(10px + var(--st)); } .corner.camera { left: calc(50% - 154px); top: calc(10px + var(--st)); } .corner.reset { left: calc(50% - 102px); top: calc(10px + var(--st)); }
@@ -60,10 +63,9 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 /* Phones: plain speed read-out under the times, so nothing covers the car or the thumbs. */
 .touch .speed { bottom: auto; top: calc(84px + var(--st)); width: auto; height: auto; display: flex; align-items: baseline; gap: 6px; text-shadow: inherit; }
 .touch .speed .dial { display: none; } .touch .speed b, .touch .speed small, .touch .speed i { position: static; transform: none; } .touch .speed b { font-size: 42px; }
-.turn { display: none; }
 .touch .map { bottom: auto; top: calc(92px + var(--st)); width: 116px; } .touch .board { display: none; }
-@media (max-height: 480px) { .speed { transform: scale(.72); transform-origin: 100% 100%; } .touch .speed { transform: none; } .map { width: 140px; } .pos b { font-size: 54px; } .pos small { font-size: 20px; } .touch .map { top: calc(82px + var(--st)); } #menu h1 { font-size: clamp(36px, 15vh, 60px); } .tag { margin: 12px 0 10px; } #menu nav { gap: 6px; } #menu button { min-height: 40px; } #menu button.big { min-height: 46px; font-size: 21px; } .rec { margin: 9px 0; } .times b { font-size: 17px; } .times p { grid-template-columns: 1fr 112px; } }
-@media (orientation: portrait) { #touch .drift { right: calc(34px + var(--sr)); bottom: calc(142px + var(--sb)); } .lap { left: 41%; top: calc(88px + var(--st)); } .touch .turn { display: block; } .corner.pause { left: auto; right: calc(16px + var(--sr)); top: calc(100px + var(--st)); } .corner.camera { left: auto; right: calc(70px + var(--sr)); top: calc(100px + var(--st)); } .corner.reset { left: auto; right: calc(124px + var(--sr)); top: calc(100px + var(--st)); } .pos b { font-size: 54px; } .times b { font-size: 16px; } .times p { grid-template-columns: 1fr 104px; } .touch .map { top: calc(150px + var(--st)); } .touch .speed { top: calc(150px + var(--st)); } #touch .steer::before { width: 156px; } #touch .steer { width: 48%; } #touch .steer i { left: calc(72px + var(--sl)); } #touch .steer span { left: calc(38px + var(--sl)); } #touch .steer span + span { left: calc(150px + var(--sl)); } #touch .brake { right: calc(34px + var(--sr)); bottom: calc(242px + var(--sb)); } #menu.on { background: rgba(9,24,56,.6); } }
-.touch #menu.main nav { width: min(250px, 70vw); }
-@media (max-height: 480px) { #menu nav, .touch #menu.main nav { width: min(370px, 84vw); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } #menu nav .big { grid-column: 1 / -1; } #menu button { padding: 6px 12px; font-size: 12.5px; } #menu h2 { font-size: 40px; margin-bottom: 10px; } #menu td { padding: 4px 12px; font-size: 14px; } }
+.short { .speed { transform: scale(.72); transform-origin: 100% 100%; } .touch .speed { transform: none; } .map { width: 140px; } .pos b { font-size: 54px; } .pos small { font-size: 20px; } .touch .map { top: calc(82px + var(--st)); } #menu h1 { font-size: clamp(36px, calc(var(--h) * 15), 60px); } .tag { margin: 12px 0 10px; } #menu nav { gap: 6px; } #menu button { min-height: 40px; } #menu button.big { min-height: 46px; font-size: 21px; } .rec { margin: 9px 0; } .times b { font-size: 17px; } .times p { grid-template-columns: 1fr 112px; } }
+@media (orientation: portrait) { body:not(.touch) .lap { left: 41%; top: calc(88px + var(--st)); } body:not(.touch) #menu.on { background: rgba(9,24,56,.6); } }
+.touch #menu.main nav { width: min(250px, calc(var(--w) * 70)); }
+.short { #menu nav, .touch #menu.main nav { width: min(370px, calc(var(--w) * 84)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } #menu nav .big { grid-column: 1 / -1; } #menu button { padding: 6px 12px; font-size: 12.5px; } #menu h2 { font-size: 40px; margin-bottom: 10px; } #menu td { padding: 4px 12px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .msg.on { animation: none; } }

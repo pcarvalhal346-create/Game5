@@ -1,3 +1,4 @@
+import { stage } from './stage';
 import type { Entrant } from '../race/RaceManager';
 import { formatTime } from './Hud';
 
@@ -19,7 +20,7 @@ export class Menus {
   private readonly root = document.createElement('div');
   constructor(private host: MenuHost) {
     this.root.id = 'menu';
-    document.body.append(this.root);
+    stage.el.append(this.root);
     this.root.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
@@ -46,7 +47,7 @@ export class Menus {
       <nav>${this.button('start', 'CORRER', true)}${this.button('level', h.label('level'))}${this.button('quality', h.label('quality'))}${this.button('sound', h.label('sound'))}</nav>
       <p class="rec">MELHOR VOLTA <b>${formatTime(best)}</b></p>
       <dl class="keys"><div><dt>W A S D / setas</dt><dd>conduzir</dd></div><div><dt>Espaço</dt><dd>travão de mão / drift</dd></div><div><dt>C</dt><dd>câmara</dd></div><div><dt>R</dt><dd>reposicionar</dd></div><div><dt>Esc</dt><dd>pausa</dd></div></dl>
-      <p class="how">Vira e carrega em <b>DRIFT</b>. Contravira para sair da derrapagem.</p><p class="turn">Roda o telemóvel: joga-se melhor deitado.</p>`);
+      <p class="how">Vira e carrega em <b>DRIFT</b>. Contravira para sair da derrapagem.</p>`);
   }
   pause() {
     const h = this.host;
